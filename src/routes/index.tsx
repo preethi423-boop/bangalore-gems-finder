@@ -175,16 +175,22 @@ async function searchPlacesPaginated({
 
   for (let page = 0; page < maxPages; page++) {
     const body = pageToken ? { ...baseBody, pageToken } : baseBody;
-    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": apiKey,
-        "X-Goog-FieldMask":
-          "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.primaryTypeDisplayName,nextPageToken",
-      },
-      body: JSON.stringify(body),
-    });
+    const fetchPage = () =>
+      fetch("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": apiKey,
+          "X-Goog-FieldMask":
+            "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.primaryTypeDisplayName,nextPageToken",
+        },
+        body: JSON.stringify(body),
+      });
+    let res = await fetchPage();
+    if (!res.ok && page > 0 && res.status === 400) {
+      await new Promise((r) => setTimeout(r, 350));
+      res = await fetchPage();
+    }
     if (!res.ok) {
       if (page === 0) throw new Error(`places-search-${res.status}`);
       break;
@@ -316,6 +322,7 @@ function Index() {
   const searchVersion = useRef(0);
   const snapshot = useRef<MapSnapshot | null>(null);
   const dragStart = useRef<{ y: number; snap: typeof sheet } | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setSaved(details ? isFavorite(details.id) : false);
@@ -621,6 +628,40 @@ function Index() {
     }
   }, [searchMutation.reset]);
 
+  useEffect(() => {
+    if (!showResults) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        closeSearchResults();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeSearchResults();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showResults, closeSearchResults]);
+
+  const clearSelection = useCallback(() => {
+    ++requestVersion.current;
+    selectMutation.reset();
+    selectByIdMutation.reset();
+    closeSearchResults();
+    setDetails(null);
+    setNearby([]);
+    setLastPlace(null);
+    setRoute(null);
+    setRouteStops(null);
+    setRouteWaypoints([]);
+    setPlanRouteOn(false);
+    setError(null);
+    setSheet("peek");
+  }, [closeSearchResults, selectMutation.reset, selectByIdMutation.reset]);
+
   const addToRoute = (p: PlaceLite) => {
     setRoutePlaces((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
     closeSearchResults();
@@ -880,12 +921,12 @@ function Index() {
         {fullMap ? "Show details" : "Full map"}
       </button>
 
-      <header className={`relative z-10 px-4 pt-4 ${fullMap ? "hidden" : ""}`}>
-        <div className="mx-auto w-full max-w-2xl">
+      <header className={`pointer-events-none relative z-10 px-4 pt-4 ${fullMap ? "hidden" : ""}`}>
+        <div ref={searchContainerRef} className="mx-auto w-full max-w-2xl">
           <h1 className="mb-2 px-1 text-sm font-semibold tracking-wide text-foreground drop-shadow">
             Namma Spot · Bengaluru & around
           </h1>
-          <div className="flex items-center gap-2"><form
+          <div className="pointer-events-auto flex items-center gap-2"><form
             onSubmit={(e) => {
               e.preventDefault();
               runSearch(query);
@@ -906,7 +947,7 @@ function Index() {
           </form><AccountMenu signedIn={Boolean(session)} isAdmin={isAdmin} hasKey={Boolean(userKey)} /></div>
 
           {routePlaces.length > 0 ? (
-            <div className="mt-2 rounded-2xl border border-border bg-card/95 p-2.5 shadow-[var(--shadow-card)] backdrop-blur">
+            <div className="pointer-events-auto mt-2 rounded-2xl border border-border bg-card/95 p-2.5 shadow-[var(--shadow-card)] backdrop-blur">
               <div className="flex items-center justify-between gap-2">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <ListOrdered className="size-3.5 text-primary" /> Full route · {routePlaces.length}{" "}
@@ -975,7 +1016,7 @@ function Index() {
             </div>
           ) : null}
 
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="pointer-events-auto mt-2 flex flex-wrap gap-1.5">
             <FavoritesSheet onOpenPlace={selectById} version={favVersion} />
             <button
               type="button"
@@ -1032,13 +1073,13 @@ function Index() {
           </div>
 
           {error ? (
-            <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-card/95 px-3 py-1.5 text-xs text-destructive">
+            <p className="pointer-events-auto mt-2 inline-flex items-center gap-1.5 rounded-md bg-card/95 px-3 py-1.5 text-xs text-destructive">
               <AlertTriangle className="size-3.5" /> {error}
             </p>
           ) : null}
 
           {showResults && results.length > 0 ? (
-            <div className="mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]">
+            <div className="pointer-events-auto mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]">
               <div className="flex items-center justify-between border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
                 <span>
                   {results.length} {results.length === 1 ? "result" : "results"}
@@ -1128,7 +1169,24 @@ function Index() {
         </div>
         <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-4 pb-8">
 
-          {depth > 0 ? <Button size="sm" variant="ghost" className="mb-2" onClick={() => window.history.back()}><ArrowLeft className="size-4" />Back</Button> : null}
+          {depth > 0 || details || route ? (
+            <div className="mb-2 flex items-center justify-between gap-2">
+              {depth > 0 ? (
+                <Button size="sm" variant="ghost" onClick={() => window.history.back()}>
+                  <ArrowLeft className="size-4" />
+                  Back
+                </Button>
+              ) : (
+                <span />
+              )}
+              {details || route ? (
+                <Button size="sm" variant="ghost" onClick={clearSelection} aria-label="Close details">
+                  <X className="size-4" />
+                  Close
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {selectMutation.isPending || selectByIdMutation.isPending ? (
             <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
