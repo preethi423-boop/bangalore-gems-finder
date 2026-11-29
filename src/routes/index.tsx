@@ -517,6 +517,32 @@ function Index() {
     },
   });
 
+  const selectByIdMutation = useMutation({
+    mutationFn: async ({ placeId, range, version }: { placeId: string; range: number; version: number }) => {
+      explorationSignal();
+      const d = userKey
+        ? await getPlaceDetailsWithKey(userKey, placeId)
+        : await doDetails({ data: { placeId } });
+      explorationSignal();
+      const rawNearby = userKey
+        ? await getNearbyWithKey(userKey, d.lat, d.lng, range)
+        : await doNearby({ data: { lat: d.lat, lng: d.lng, rangeKm: range } });
+      const n = filterNearbyByRange(rawNearby, { lat: d.lat, lng: d.lng }, range);
+      return { d, n, version };
+    },
+    onSuccess: ({ d, n, version }) => {
+      if (version !== requestVersion.current) return;
+      setDetails(d);
+      setNearby(n);
+      setLastPlace(d);
+      setCenter({ lat: d.lat, lng: d.lng });
+      setError(null);
+    },
+    onError: (_, { version }) => {
+      if (version === requestVersion.current) setError("Could not load details for that spot.");
+    },
+  });
+
   const getMyLocation = () =>
     new Promise<{ lat: number; lng: number }>((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error("no-geo"));
@@ -753,32 +779,6 @@ function Index() {
     },
     [selectMutation, rangeKm, closeSearchResults],
   );
-
-  const selectByIdMutation = useMutation({
-    mutationFn: async ({ placeId, range, version }: { placeId: string; range: number; version: number }) => {
-      explorationSignal();
-      const d = userKey
-        ? await getPlaceDetailsWithKey(userKey, placeId)
-        : await doDetails({ data: { placeId } });
-      explorationSignal();
-      const rawNearby = userKey
-        ? await getNearbyWithKey(userKey, d.lat, d.lng, range)
-        : await doNearby({ data: { lat: d.lat, lng: d.lng, rangeKm: range } });
-      const n = filterNearbyByRange(rawNearby, { lat: d.lat, lng: d.lng }, range);
-      return { d, n, version };
-    },
-    onSuccess: ({ d, n, version }) => {
-      if (version !== requestVersion.current) return;
-      setDetails(d);
-      setNearby(n);
-      setLastPlace(d);
-      setCenter({ lat: d.lat, lng: d.lng });
-      setError(null);
-    },
-    onError: (_, { version }) => {
-      if (version === requestVersion.current) setError("Could not load details for that spot.");
-    },
-  });
 
   const selectById = useCallback(
     (placeId: string) => {
