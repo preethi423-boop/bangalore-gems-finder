@@ -18,7 +18,64 @@ ALTER TABLE public.payment_orders
   ADD COLUMN IF NOT EXISTS device_id text,
   ADD COLUMN IF NOT EXISTS device_label text;
 
--- 3. Audit log for cross-device login / sharing attempts (admin-visible)
+-- 3. Schema-safe admin check helper
+-- Works whether admin status is stored in public.user_roles, profiles.is_admin,
+-- profiles.role, or auth.users.raw_app_meta_data without failing if a column is absent.
+CREATE OR REPLACE FUNCTION public.is_admin_user(p_uid uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+  v_profile jsonb;
+  v_has_role boolean := false;
+BEGIN
+  IF p_uid IS NULL THEN
+    RETURN false;
+  END IF;
+
+  -- Check public.user_roles if the table exists
+  IF to_regclass('public.user_roles') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = $1 AND role::text = ''admin'')'
+      INTO v_has_role
+      USING p_uid;
+    IF v_has_role THEN
+      RETURN true;
+    END IF;
+  END IF;
+
+  -- Check public.profiles safely via to_jsonb (avoids missing-column errors)
+  SELECT to_jsonb(p) INTO v_profile
+  FROM public.profiles p
+  WHERE p.id = p_uid
+  LIMIT 1;
+
+  IF v_profile IS NOT NULL THEN
+    IF COALESCE((v_profile->>'is_admin')::boolean, false) THEN
+      RETURN true;
+    END IF;
+    IF LOWER(COALESCE(v_profile->>'role', '')) = 'admin' THEN
+      RETURN true;
+    END IF;
+  END IF;
+
+  -- Fallback: check auth.users app_metadata
+  SELECT EXISTS (
+    SELECT 1
+    FROM auth.users u
+    WHERE u.id = p_uid
+      AND (
+        LOWER(COALESCE(u.raw_app_meta_data->>'role', '')) = 'admin'
+        OR COALESCE((u.raw_app_meta_data->>'is_admin')::boolean, false) = true
+      )
+  ) INTO v_has_role;
+
+  RETURN COALESCE(v_has_role, false);
+END;
+$$;
+
+-- 4. Audit log for cross-device login / sharing attempts (admin-visible)
 CREATE TABLE IF NOT EXISTS public.device_access_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -45,16 +102,9 @@ DROP POLICY IF EXISTS "Admins can read device access logs" ON public.device_acce
 CREATE POLICY "Admins can read device access logs"
   ON public.device_access_logs
   FOR SELECT
-  USING (
-    EXISTS (
-      SELECT 1
-      FROM public.profiles p
-      WHERE p.id = auth.uid()
-        AND COALESCE(p.is_admin, false) = true
-    )
-  );
+  USING (public.is_admin_user(auth.uid()));
 
--- 4. Bind the paying device to the user's profile on successful payment
+-- 5. Bind the paying device to the user's profile on successful payment
 CREATE OR REPLACE FUNCTION public.bind_payment_device(
   p_user_id uuid,
   p_device_id text,
@@ -111,7 +161,7 @@ BEGIN
 END;
 $$;
 
--- 5. Verify device access on login / app load / search
+-- 6. Verify device access on login / app load / search
 -- If a paid user logs in on a device other than their payment-made device,
 -- this returns effective_tier = 'free', can_search = false, device_mismatch = true.
 CREATE OR REPLACE FUNCTION public.verify_device_access(
@@ -125,8 +175,12 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_profile RECORD;
+  v_profile_json jsonb;
+  v_sub_ends_at timestamptz;
+  v_payment_device_id text;
+  v_payment_device_label text;
   v_clean_device_id text := NULLIF(trim(p_device_id), '');
+  v_is_admin boolean := false;
   v_is_paid boolean := false;
 BEGIN
   IF p_user_id IS NULL THEN
@@ -139,17 +193,12 @@ BEGIN
     );
   END IF;
 
-  SELECT
-    id,
-    COALESCE(is_admin, false) AS is_admin,
-    subscription_ends_at,
-    payment_device_id,
-    payment_device_label
-  INTO v_profile
-  FROM public.profiles
-  WHERE id = p_user_id;
+  SELECT to_jsonb(p) INTO v_profile_json
+  FROM public.profiles p
+  WHERE p.id = p_user_id
+  LIMIT 1;
 
-  IF NOT FOUND THEN
+  IF v_profile_json IS NULL THEN
     RETURN jsonb_build_object(
       'effective_tier', 'free',
       'can_search', false,
@@ -159,18 +208,26 @@ BEGIN
     );
   END IF;
 
+  v_is_admin := public.is_admin_user(p_user_id);
+  v_payment_device_id := NULLIF(trim(v_profile_json->>'payment_device_id'), '');
+  v_payment_device_label := NULLIF(trim(v_profile_json->>'payment_device_label'), '');
+  v_sub_ends_at := COALESCE(
+    NULLIF(v_profile_json->>'subscription_ends_at', '')::timestamptz,
+    NULLIF(v_profile_json->>'valid_until', '')::timestamptz
+  );
+
   -- Admins always retain full access
-  IF v_profile.is_admin THEN
+  IF v_is_admin THEN
     RETURN jsonb_build_object(
       'effective_tier', 'admin',
       'can_search', true,
       'is_paid_account', true,
       'device_mismatch', false,
-      'registered_device_label', v_profile.payment_device_label
+      'registered_device_label', v_payment_device_label
     );
   END IF;
 
-  v_is_paid := (v_profile.subscription_ends_at IS NOT NULL AND v_profile.subscription_ends_at > now());
+  v_is_paid := (v_sub_ends_at IS NOT NULL AND v_sub_ends_at > now());
 
   -- Regular unpaid user -> free tier, search restricted
   IF NOT v_is_paid THEN
@@ -179,7 +236,7 @@ BEGIN
       'can_search', false,
       'is_paid_account', false,
       'device_mismatch', false,
-      'registered_device_label', v_profile.payment_device_label
+      'registered_device_label', v_payment_device_label
     );
   END IF;
 
@@ -190,12 +247,12 @@ BEGIN
       'can_search', false,
       'is_paid_account', true,
       'device_mismatch', true,
-      'registered_device_label', v_profile.payment_device_label
+      'registered_device_label', v_payment_device_label
     );
   END IF;
 
   -- Legacy paid user with no bound device yet -> bind this first device
-  IF v_profile.payment_device_id IS NULL THEN
+  IF v_payment_device_id IS NULL THEN
     UPDATE public.profiles
     SET
       payment_device_id = v_clean_device_id,
@@ -230,7 +287,7 @@ BEGIN
   END IF;
 
   -- Paid user on their registered payment-made device -> full paid access
-  IF v_profile.payment_device_id = v_clean_device_id THEN
+  IF v_payment_device_id = v_clean_device_id THEN
     UPDATE public.profiles
     SET
       active_device_id = v_clean_device_id,
@@ -242,7 +299,7 @@ BEGIN
       'can_search', true,
       'is_paid_account', true,
       'device_mismatch', false,
-      'registered_device_label', v_profile.payment_device_label
+      'registered_device_label', v_payment_device_label
     );
   END IF;
 
@@ -258,7 +315,7 @@ BEGIN
     p_user_id,
     v_clean_device_id,
     p_device_label,
-    v_profile.payment_device_id,
+    v_payment_device_id,
     'device_mismatch_downgraded_to_free'
   );
 
@@ -267,12 +324,12 @@ BEGIN
     'can_search', false,
     'is_paid_account', true,
     'device_mismatch', true,
-    'registered_device_label', v_profile.payment_device_label
+    'registered_device_label', v_payment_device_label
   );
 END;
 $$;
 
--- 6. Admin helper: reset a subscriber's bound device if they genuinely replace their phone
+-- 7. Admin helper: reset a subscriber's bound device if they genuinely replace their phone
 CREATE OR REPLACE FUNCTION public.admin_reset_user_device(
   p_target_user_id uuid
 )
@@ -314,9 +371,11 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.is_admin_user(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.bind_payment_device(uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.verify_device_access(uuid, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.admin_reset_user_device(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_admin_user(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.bind_payment_device(uuid, text, text, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.verify_device_access(uuid, text, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.admin_reset_user_device(uuid) TO service_role;
