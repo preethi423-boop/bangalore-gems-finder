@@ -160,13 +160,11 @@ export const adminResetUserDevice = createServerFn({ method: 'POST' })
       throw new Error('Unauthorized.');
     }
 
-    const { data: adminProfile } = await supabaseAdmin
-      .from('profiles')
-      .select('is_admin')
-      .eq('id', adminUser.id)
-      .single();
+    const { data: isAdmin } = await supabaseAdmin.rpc('is_admin_user', {
+      p_uid: adminUser.id,
+    });
 
-    if (!adminProfile?.is_admin) {
+    if (!isAdmin) {
       throw new Error('Admin access required.');
     }
 
