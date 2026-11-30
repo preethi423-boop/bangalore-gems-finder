@@ -1,352 +1,127 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useState } from "react";
-import { Eye, EyeOff, Loader2, MapPin } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable/index";
-import { resolveLoginEmail } from "@/lib/auth.functions";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { safeAuthReturn } from "@/lib/auth-return";
+// Google-only authentication route for Namma Spot.
+// Replaces email/username + password login and sign-up with Google OAuth only.
 
-export const Route = createFileRoute("/auth")({
-  validateSearch: (search: Record<string, unknown>): { returnTo?: string; place?: string } => {
-    const returnTo = safeAuthReturn(search['returnTo']);
-    const place = typeof search['place'] === "string" ? search['place'].slice(0, 200) : undefined;
-    return { ...(returnTo ? { returnTo } : {}), ...(place ? { place } : {}) };
-  },
-  head: () => ({
-    meta: [
-      { title: "Sign in – Namma Spot" },
-      {
-        name: "description",
-        content:
-          "Sign in to Namma Spot to manage your subscription, saved places, and promotions.",
-      },
-      { property: "og:title", content: "Sign in – Namma Spot" },
-      {
-        property: "og:description",
-        content: "Sign in to Namma Spot to manage your subscription and account.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+import { useEffect, useState } from 'react';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { supabase } from '@/lib/supabase';
+import { getSafeAuthReturnPath } from '@/lib/auth-return';
+import { getDeviceInfo } from '@/lib/device-id';
+
+export const Route = createFileRoute('/auth')({
   component: AuthPage,
 });
 
 function AuthPage() {
-  const { returnTo, place } = Route.useSearch();
-  const resolveEmailFn = useServerFn(resolveLoginEmail);
-  const destination =
-    returnTo === "/subscription"
-      ? "/subscription"
-      : returnTo === "/admin"
-        ? "/admin"
-        : returnTo === "/"
-          ? `/${place ? `?place=${encodeURIComponent(place)}` : ""}`
-          : "/";
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<"signin" | "signup" | "reset" | "update-password">("signin");
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
-  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  const searchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const returnTo = getSafeAuthReturnPath(searchParams?.get('next') ?? searchParams?.get('redirect'));
 
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") {
-        setMode("update-password");
-        setErrorMsg(null);
-        setInfoMsg("Enter a new password for your account.");
+    let active = true;
+
+    // Pre-initialize the device ID before OAuth redirect so it is ready immediately on callback
+    void getDeviceInfo();
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (active && data.session) {
+        void navigate({ to: returnTo as '/' });
       }
     });
 
-    const isRecoveryHash =
-      typeof window !== "undefined" && window.location.hash.includes("type=recovery");
-    if (isRecoveryHash) {
-      setMode("update-password");
-    } else {
-      supabase.auth.getSession().then(({ data }) => {
-        if (data.session) window.location.assign(destination);
-      });
-    }
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active && session) {
+        void navigate({ to: returnTo as '/' });
+      }
+    });
 
     return () => {
-      sub.subscription.unsubscribe();
+      active = false;
+      listener.subscription.unsubscribe();
     };
-  }, [destination]);
+  }, [navigate, returnTo]);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setErrorMsg(null);
-    setInfoMsg(null);
-    setUnconfirmedEmail(null);
-
+  async function handleGoogleSignIn() {
+    setError(null);
+    setLoading(true);
     try {
-      if (mode === "update-password") {
-        const { error } = await supabase.auth.updateUser({ password });
-        if (error) throw error;
-        setInfoMsg("Password updated! Signing you in...");
-        window.location.assign(destination);
-        return;
-      }
-
-      if (mode === "reset") {
-        const trimmed = identifier.trim();
-        if (!trimmed) throw new Error("Enter your email or username.");
-        const { email } = trimmed.includes("@")
-          ? { email: trimmed.toLowerCase() }
-          : await resolveEmailFn({ data: { identifier: trimmed } });
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/auth`,
-        });
-        if (error) throw error;
-        setInfoMsg(`Password reset link sent to ${email}. Check your inbox and spam folder.`);
-        return;
-      }
-
-      if (mode === "signup") {
-        const email = identifier.trim().toLowerCase();
-        if (!email.includes("@")) {
-          throw new Error("Please enter a valid email address to create an account.");
-        }
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: `${window.location.origin}/auth` },
-        });
-        if (error) throw error;
-        if (!data.session) {
-          setInfoMsg(
-            "Check your inbox for a confirmation email, then sign in. No email? Check spam or resend below."
-          );
-          setUnconfirmedEmail(email);
-          return;
-        }
-        window.location.assign(destination);
-        return;
-      }
-
-      // Sign in with email OR username + password
-      const trimmed = identifier.trim();
-      if (!trimmed) throw new Error("Please enter your email or username.");
-      const { email } = trimmed.includes("@")
-        ? { email: trimmed.toLowerCase() }
-        : await resolveEmailFn({ data: { identifier: trimmed } });
-
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) {
-        const lower = error.message.toLowerCase();
-        if (lower.includes("email not confirmed")) {
-          setUnconfirmedEmail(email);
-          throw new Error("Your email address is not confirmed yet. Check your inbox or click Resend confirmation below.");
-        }
-        if (lower.includes("invalid login credentials")) {
-          throw new Error(
-            "Invalid email/username or password. If you originally signed up with Google, use 'Continue with Google' or click 'Forgot / Set password' below."
-          );
-        }
-        throw error;
-      }
-      if (!data.session) {
-        throw new Error("Sign-in succeeded but no active session was returned. Please try again.");
-      }
-      await supabase.auth.getSession();
-      window.location.assign(destination);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const resendConfirmation = async () => {
-    if (!unconfirmedEmail) return;
-    setBusy(true);
-    setErrorMsg(null);
-    setInfoMsg(null);
-    try {
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email: unconfirmedEmail,
-        options: { emailRedirectTo: `${window.location.origin}/auth` },
-      });
-      if (error) throw error;
-      setInfoMsg(`Confirmation email resent to ${unconfirmedEmail}.`);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not resend confirmation email.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const google = async () => {
-    setErrorMsg(null);
-    setInfoMsg(null);
-    const host = window.location.hostname;
-    const lovableHosted =
-      host === "localhost" || host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com");
-    if (!lovableHosted) {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
+      await getDeviceInfo();
+      const redirectUrl = `${window.location.origin}/auth?next=${encodeURIComponent(returnTo)}`;
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}${destination}`,
-          queryParams: { prompt: "select_account" },
+          redirectTo: redirectUrl,
+          queryParams: {
+            prompt: 'select_account',
+          },
         },
       });
-      if (error) setErrorMsg("Google sign-in failed. Please try again.");
-      return;
+
+      if (oauthError) {
+        setError(oauthError.message || 'Unable to start Google sign-in. Please try again.');
+        setLoading(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
+      setLoading(false);
     }
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: `${window.location.origin}${destination}`,
-      extraParams: { prompt: "select_account" },
-    });
-    if (result.error) {
-      setErrorMsg("Google sign-in failed. Please try again.");
-      return;
-    }
-    if (result.redirected) return;
-    window.location.assign(destination);
-  };
+  }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
-        <Link to="/" className="mb-4 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <MapPin className="size-3.5 text-primary" /> Back to Namma Spot
-        </Link>
-        <h1 className="text-lg font-semibold">
-          {mode === "signin"
-            ? "Sign in"
-            : mode === "signup"
-              ? "Create an account"
-              : mode === "reset"
-                ? "Reset or set password"
-                : "Set new password"}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {mode === "reset"
-            ? "Enter your email or username and we'll send a password reset link."
-            : mode === "update-password"
-              ? "Choose a new password for your Namma Spot account."
-              : "Sign in with your email, username, or Google account."}
-        </p>
+    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 py-12 text-slate-100">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
+        <div className="mb-6 text-center">
+          <h1 className="text-2xl font-bold tracking-tight text-white">Sign in to Namma Spot</h1>
+          <p className="mt-2 text-sm text-slate-400">
+            Use your Google account to continue. Direct email and password login is disabled.
+          </p>
+        </div>
 
-        <form onSubmit={submit} className="mt-4 space-y-3">
-          {mode !== "update-password" ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="identifier">{mode === "signup" ? "Email" : "Email or username"}</Label>
-              <Input
-                id="identifier"
-                type={mode === "signup" ? "email" : "text"}
-                required
-                placeholder={mode === "signup" ? "you@example.com" : "you@example.com or username"}
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                autoComplete={mode === "signup" ? "email" : "username"}
-              />
-            </div>
-          ) : null}
+        {error && (
+          <div className="mb-5 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+            {error}
+          </div>
+        )}
 
-          {mode !== "reset" ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password">{mode === "update-password" ? "New password" : "Password"}</Label>
-                {mode === "signin" ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode("reset");
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                    }}
-                    className="text-xs text-primary underline-offset-4 hover:underline"
-                  >
-                    Forgot / Set password?
-                  </button>
-                ) : null}
-              </div>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete={mode === "signin" ? "current-password" : "new-password"}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-              {mode === "signup" || mode === "update-password" ? (
-                <p className="text-xs text-muted-foreground">
-                  At least 6 characters. Avoid common or previously leaked passwords.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          disabled={loading}
+          className="flex w-full items-center justify-center gap-3 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="#4285F4"
+              d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
+            />
+            <path
+              fill="#34A853"
+              d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3c-1.07.72-2.45 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.25v3.09A12 12 0 0 0 12 24Z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M5.25 14.27A7.2 7.2 0 0 1 4.87 12c0-.79.14-1.56.38-2.27V6.64H1.25A12 12 0 0 0 0 12c0 1.94.46 3.77 1.25 5.36l4-3.09Z"
+            />
+            <path
+              fill="#EA4335"
+              d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.23 0 12 0A12 12 0 0 0 1.25 6.64l4 3.09c.95-2.85 3.61-4.96 6.75-4.96Z"
+            />
+          </svg>
+          {loading ? 'Redirecting to Google...' : 'Continue with Google'}
+        </button>
 
-          <Button type="submit" className="w-full" disabled={busy}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            {mode === "signin"
-              ? "Sign in"
-              : mode === "signup"
-                ? "Sign up"
-                : mode === "reset"
-                  ? "Send reset link"
-                  : "Update password"}
-          </Button>
-        </form>
-
-        {mode === "signin" || mode === "signup" ? (
-          <Button variant="outline" className="mt-3 w-full" onClick={google} disabled={busy}>
-            Continue with Google
-          </Button>
-        ) : null}
-
-        {errorMsg ? <p role="alert" className="mt-3 text-sm text-destructive">{errorMsg}</p> : null}
-        {infoMsg ? <p role="status" className="mt-3 text-sm text-primary">{infoMsg}</p> : null}
-
-        {unconfirmedEmail ? (
-          <Button type="button" variant="secondary" size="sm" className="mt-2 w-full" disabled={busy} onClick={resendConfirmation}>
-            Resend confirmation email
-          </Button>
-        ) : null}
-
-        <div className="mt-4 flex flex-col gap-2 text-center">
-          {mode === "signin" ? (
-            <button
-              type="button"
-              onClick={() => { setMode("signup"); setErrorMsg(null); setInfoMsg(null); }}
-              className="w-full text-xs text-muted-foreground underline underline-offset-4"
-            >
-              New here? Create an account
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => { setMode("signin"); setErrorMsg(null); setInfoMsg(null); }}
-              className="w-full text-xs text-muted-foreground underline underline-offset-4"
-            >
-              Back to sign in
-            </button>
-          )}
+        <div className="mt-6 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-100">
+          <p className="font-semibold text-amber-200">Single-device subscription policy</p>
+          <p className="mt-1 text-amber-100/90">
+            Each paid subscription works only on the single device used to complete payment. Signing
+            in on a different device switches that session to Free mode and restricts location and
+            place search.
+          </p>
         </div>
       </div>
-    </main>
+    </div>
   );
 }
