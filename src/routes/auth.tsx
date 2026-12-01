@@ -3,22 +3,30 @@
 
 import { useEffect, useState } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { supabase } from '@/lib/supabase';
-import { getSafeAuthReturnPath } from '@/lib/auth-return';
+import { supabase } from '@/integrations/supabase/client';
+import { safeAuthReturn } from '@/lib/auth-return';
 import { getDeviceInfo } from '@/lib/device-id';
 
+type AuthSearch = {
+  returnTo?: '/' | '/subscription' | '/admin';
+  place?: string;
+};
+
 export const Route = createFileRoute('/auth')({
+  validateSearch: (search: Record<string, unknown>): AuthSearch => ({
+    returnTo: safeAuthReturn(search.returnTo ?? search.next ?? search.redirect),
+    place: typeof search.place === 'string' && search.place.trim() ? search.place : undefined,
+  }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
+  const search = Route.useSearch();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const searchParams =
-    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const returnTo = getSafeAuthReturnPath(searchParams?.get('next') ?? searchParams?.get('redirect'));
+  const returnTo = search.returnTo ?? '/';
 
   useEffect(() => {
     let active = true;
@@ -26,15 +34,19 @@ function AuthPage() {
     // Pre-initialize the device ID before OAuth redirect so it is ready immediately on callback
     void getDeviceInfo();
 
+    const redirectIfSignedIn = () => {
+      void navigate({ to: returnTo });
+    };
+
     supabase.auth.getSession().then(({ data }) => {
       if (active && data.session) {
-        void navigate({ to: returnTo as '/' });
+        redirectIfSignedIn();
       }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (active && session) {
-        void navigate({ to: returnTo as '/' });
+        redirectIfSignedIn();
       }
     });
 
@@ -49,7 +61,11 @@ function AuthPage() {
     setLoading(true);
     try {
       await getDeviceInfo();
-      const redirectUrl = `${window.location.origin}/auth?next=${encodeURIComponent(returnTo)}`;
+      const params = new URLSearchParams({ returnTo });
+      if (search.place) {
+        params.set('place', search.place);
+      }
+      const redirectUrl = `${window.location.origin}/auth?${params.toString()}`;
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
