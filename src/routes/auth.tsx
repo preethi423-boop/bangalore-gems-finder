@@ -1,11 +1,17 @@
 // Google-only authentication route for Namma Spot.
-// Replaces email/username + password login and sign-up with Google OAuth only.
+// Supports both Web OAuth redirects and Capacitor Android deep-link return
+// (Chrome Custom Tab -> nammaspot://auth-callback -> MainActivity).
 
 import { useEffect, useState } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { supabase } from '@/integrations/supabase/client';
 import { safeAuthReturn } from '@/lib/auth-return';
 import { getDeviceInfo } from '@/lib/device-id';
+
+const NATIVE_CALLBACK_URL = 'nammaspot://auth-callback';
 
 type AuthSearch = {
   returnTo?: '/' | '/subscription' | '/admin';
@@ -54,9 +60,85 @@ function AuthPage() {
       }
     });
 
+    let appUrlListener: { remove: () => Promise<void> } | null = null;
+    let browserFinishListener: { remove: () => Promise<void> } | null = null;
+
+    if (Capacitor.isNativePlatform()) {
+      void App.addListener('appUrlOpen', async ({ url }) => {
+        if (!url || !url.startsWith(NATIVE_CALLBACK_URL)) return;
+
+        await Browser.close().catch(() => {});
+
+        try {
+          const parsed = new URL(url);
+          const oauthError =
+            parsed.searchParams.get('error_description') || parsed.searchParams.get('error');
+          if (oauthError) {
+            if (active) {
+              setError(oauthError);
+              setLoading(false);
+            }
+            return;
+          }
+
+          const code = parsed.searchParams.get('code');
+          if (code) {
+            const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+            if (exchangeError) {
+              if (active) {
+                setError(exchangeError.message || 'Could not complete Google sign-in.');
+                setLoading(false);
+              }
+              return;
+            }
+            if (active) redirectIfSignedIn();
+            return;
+          }
+
+          const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+          const accessToken = hashParams.get('access_token');
+          const refreshToken = hashParams.get('refresh_token');
+          if (accessToken && refreshToken) {
+            const { error: sessionError } = await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            });
+            if (sessionError) {
+              if (active) {
+                setError(sessionError.message || 'Could not complete Google sign-in.');
+                setLoading(false);
+              }
+              return;
+            }
+            if (active) redirectIfSignedIn();
+            return;
+          }
+
+          if (active) setLoading(false);
+        } catch (err) {
+          if (active) {
+            setError(err instanceof Error ? err.message : 'Unable to finish Google sign-in.');
+            setLoading(false);
+          }
+        }
+      }).then((handle) => {
+        if (active) appUrlListener = handle;
+        else void handle.remove();
+      });
+
+      void Browser.addListener('browserFinished', () => {
+        if (active) setLoading(false);
+      }).then((handle) => {
+        if (active) browserFinishListener = handle;
+        else void handle.remove();
+      });
+    }
+
     return () => {
       active = false;
       listener.subscription.unsubscribe();
+      void appUrlListener?.remove();
+      void browserFinishListener?.remove();
     };
   }, [navigate, returnTo, search.place]);
 
@@ -65,6 +147,29 @@ function AuthPage() {
     setLoading(true);
     try {
       await getDeviceInfo();
+
+      if (Capacitor.isNativePlatform()) {
+        const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: NATIVE_CALLBACK_URL,
+            skipBrowserRedirect: true,
+            queryParams: {
+              prompt: 'select_account',
+            },
+          },
+        });
+
+        if (oauthError || !data?.url) {
+          setError(oauthError?.message || 'Unable to start Google sign-in. Please try again.');
+          setLoading(false);
+          return;
+        }
+
+        await Browser.open({ url: data.url });
+        return;
+      }
+
       const params = new URLSearchParams({ returnTo });
       if (search.place) {
         params.set('place', search.place);
