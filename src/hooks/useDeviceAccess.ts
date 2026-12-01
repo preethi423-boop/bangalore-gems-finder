@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useServerFn } from '@tanstack/react-start';
 import { useAuth } from '@/hooks/useAuth';
 import { getDeviceInfo } from '@/lib/device-id';
 import { checkDeviceAccess, type DeviceAccessResult } from '@/lib/device-access.functions';
@@ -13,6 +14,7 @@ const DEFAULT_FREE_ACCESS: DeviceAccessResult = {
 
 export function useDeviceAccess() {
   const { session } = useAuth();
+  const checkAccess = useServerFn(checkDeviceAccess);
   const accessToken = session?.access_token ?? '';
   const userId = session?.user?.id ?? '';
 
@@ -23,7 +25,7 @@ export function useDeviceAccess() {
     refetchOnWindowFocus: true,
     queryFn: async () => {
       const { deviceId, deviceLabel } = await getDeviceInfo();
-      return checkDeviceAccess({
+      return checkAccess({
         data: {
           accessToken,
           deviceId,
