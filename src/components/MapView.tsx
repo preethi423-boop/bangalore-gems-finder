@@ -145,12 +145,6 @@ export function MapView({
     map.current.panTo(center);
   }, [center.lat, center.lng]);
 
-  // Swap to a tilted 3D aerial view once a place is selected.
-  useEffect(() => {
-    if (threeD) setSatellite(true);
-    else setSatellite(false);
-  }, [threeD, center.lat, center.lng]);
-
   useEffect(() => {
     let raf = 0;
     const apply = () => {
@@ -175,16 +169,22 @@ export function MapView({
       }
       if (threeD) {
         map.current.setCenter(center);
-        map.current.setZoom(19);
-        // 45° aerial imagery only kicks in once the tiles for this zoom exist,
-        // so re-apply tilt/heading after the first tile load.
-        const tiltIn = () => {
-          map.current.setTilt(45);
-          map.current.setHeading(45);
-        };
-        tiltIn();
-        window.google.maps.event.addListenerOnce(map.current, "tilesloaded", tiltIn);
-        window.google.maps.event.addListenerOnce(map.current, "idle", tiltIn);
+        if (satellite) {
+          map.current.setZoom(19);
+          // 45° aerial imagery only kicks in once the tiles for this zoom exist,
+          // so re-apply tilt/heading after the first tile load.
+          const tiltIn = () => {
+            map.current.setTilt(45);
+            map.current.setHeading(45);
+          };
+          tiltIn();
+          window.google.maps.event.addListenerOnce(map.current, "tilesloaded", tiltIn);
+          window.google.maps.event.addListenerOnce(map.current, "idle", tiltIn);
+        } else {
+          map.current.setTilt(0);
+          map.current.setHeading(0);
+          map.current.setZoom(16);
+        }
       } else {
         map.current.setTilt(0);
         map.current.setHeading(0);
@@ -193,7 +193,7 @@ export function MapView({
     };
     apply();
     return () => clearTimeout(raf);
-  }, [threeD, center.lat, center.lng]);
+  }, [threeD, satellite, center.lat, center.lng]);
 
   useEffect(() => {
     if (!map.current || !window.google) return;
