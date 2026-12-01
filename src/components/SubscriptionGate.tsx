@@ -1,10 +1,13 @@
-// Wraps the main map route (src/routes/index.tsx) and provides device-verified
-// access state (effectiveTier, canSearch, deviceMismatch) to child components.
+// Wraps the main map route (src/routes/index.tsx), syncs exploration access
+// with src/lib/access-session.ts, and provides device-verified access state
+// (effectiveTier, canSearch, deviceMismatch) to child components.
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useAuth } from '@/hooks/useAuth';
+import { useSubscription } from '@/hooks/useSubscription';
 import { useDeviceAccess } from '@/hooks/useDeviceAccess';
+import { updateExplorationAccess } from '@/lib/access-session';
 import type { EffectiveTier } from '@/lib/device-access.functions';
 
 export interface SearchAccessContextValue {
@@ -39,17 +42,63 @@ export function SubscriptionGate({
   children,
   allowFreeMapView = true,
 }: SubscriptionGateProps) {
-  const { session } = useAuth();
+  const { session, isAdmin: authIsAdmin } = useAuth();
+  const subQuery = useSubscription(session?.user?.id);
   const access = useDeviceAccess();
 
+  const paidMode = subQuery.data?.settings?.paid_mode === true;
+  const isAdmin =
+    Boolean(subQuery.data?.admin) || authIsAdmin || access.effectiveTier === 'admin';
+  const deviceMismatch = Boolean(session) && !isAdmin && access.deviceMismatch;
+
+  const canExplore = subQuery.isLoading
+    ? false
+    : !paidMode
+      ? true
+      : isAdmin
+        ? true
+        : !deviceMismatch && (Boolean(subQuery.data?.allowed) || access.canSearch);
+
+  const deadline = !paidMode || isAdmin ? Infinity : (subQuery.data?.deadline ?? Infinity);
+
+  // Sync access-session immediately so explorationSignal() allows place details,
+  // nearby queries, and routes as soon as access is verified.
+  if (!subQuery.isLoading) {
+    updateExplorationAccess(canExplore, deadline);
+  }
+
+  useEffect(() => {
+    if (!subQuery.isLoading) {
+      updateExplorationAccess(canExplore, deadline);
+    }
+  }, [subQuery.isLoading, canExplore, deadline]);
+
+  const effectiveTier: EffectiveTier = isAdmin
+    ? 'admin'
+    : !paidMode
+      ? 'paid'
+      : deviceMismatch
+        ? 'free'
+        : session && (access.effectiveTier === 'paid' || subQuery.data?.allowed)
+          ? 'paid'
+          : 'free';
+
   const value: SearchAccessContextValue = {
-    effectiveTier: session ? access.effectiveTier : 'free',
-    canSearch: session ? access.canSearch : false,
-    isPaidAccount: session ? access.isPaidAccount : false,
-    deviceMismatch: session ? access.deviceMismatch : false,
+    effectiveTier,
+    canSearch: canExplore,
+    isPaidAccount: Boolean(session) && (access.isPaidAccount || Boolean(subQuery.data?.allowed)),
+    deviceMismatch,
     registeredDeviceLabel: session ? access.registeredDeviceLabel : null,
-    isLoading: Boolean(session) && access.isLoading,
+    isLoading: subQuery.isLoading || (Boolean(session) && paidMode && access.isLoading),
   };
+
+  if (subQuery.isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        Loading Namma Spot…
+      </div>
+    );
+  }
 
   return (
     <SearchAccessContext.Provider value={value}>
