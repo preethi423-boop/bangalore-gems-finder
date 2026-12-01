@@ -42,7 +42,7 @@ await verifyPayment({
 //       complete_payment_order succeeds): call bindPaymentDeviceForUser(...)
 // ---------------------------------------------------------------------------
 /*
-import { bindPaymentDeviceForUser } from '@/lib/device-access.functions';
+const { bindPaymentDeviceForUser } = await import('@/lib/device-access.server');
 
 // After Razorpay signature verification & complete_payment_order:
 await bindPaymentDeviceForUser({
@@ -59,7 +59,7 @@ await bindPaymentDeviceForUser({
 //    (including paid users signed in on a non-payment device).
 // ---------------------------------------------------------------------------
 /*
-import { assertCanSearchPlaces } from '@/lib/device-access.functions';
+const { assertCanSearchPlaces } = await import('@/lib/device-access.server');
 
 // At the start of your searchPlaces handler:
 await assertCanSearchPlaces({
