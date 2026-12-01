@@ -48,6 +48,71 @@ function AuthPage() {
       void navigate({ to: returnTo });
     };
 
+    const handleNativeCallbackUrl = async (url: string | undefined) => {
+      if (!url || !url.startsWith(NATIVE_CALLBACK_URL)) return;
+
+      if (Capacitor.isPluginAvailable('Browser')) {
+        await Browser.close().catch(() => {});
+      }
+
+      try {
+        const parsed = new URL(url);
+        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+        const oauthError =
+          parsed.searchParams.get('error_description') ||
+          parsed.searchParams.get('error') ||
+          hashParams.get('error_description') ||
+          hashParams.get('error');
+
+        if (oauthError) {
+          if (active) {
+            setError(oauthError);
+            setLoading(false);
+          }
+          return;
+        }
+
+        const code = parsed.searchParams.get('code');
+        if (code) {
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeError) {
+            if (active) {
+              setError(exchangeError.message || 'Could not complete Google sign-in.');
+              setLoading(false);
+            }
+            return;
+          }
+          if (active) redirectIfSignedIn();
+          return;
+        }
+
+        const accessToken = hashParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token');
+        if (accessToken && refreshToken) {
+          const { error: sessionError } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (sessionError) {
+            if (active) {
+              setError(sessionError.message || 'Could not complete Google sign-in.');
+              setLoading(false);
+            }
+            return;
+          }
+          if (active) redirectIfSignedIn();
+          return;
+        }
+
+        if (active) setLoading(false);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Unable to finish Google sign-in.');
+          setLoading(false);
+        }
+      }
+    };
+
     supabase.auth.getSession().then(({ data }) => {
       if (active && data.session) {
         redirectIfSignedIn();
@@ -61,71 +126,41 @@ function AuthPage() {
     });
 
     let appUrlListener: { remove: () => Promise<void> } | null = null;
+    let appStateListener: { remove: () => Promise<void> } | null = null;
     let browserFinishListener: { remove: () => Promise<void> } | null = null;
 
-    if (Capacitor.isNativePlatform()) {
-      void App.addListener('appUrlOpen', async ({ url }) => {
-        if (!url || !url.startsWith(NATIVE_CALLBACK_URL)) return;
-
-        await Browser.close().catch(() => {});
-
-        try {
-          const parsed = new URL(url);
-          const oauthError =
-            parsed.searchParams.get('error_description') || parsed.searchParams.get('error');
-          if (oauthError) {
-            if (active) {
-              setError(oauthError);
-              setLoading(false);
-            }
-            return;
-          }
-
-          const code = parsed.searchParams.get('code');
-          if (code) {
-            const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-            if (exchangeError) {
-              if (active) {
-                setError(exchangeError.message || 'Could not complete Google sign-in.');
-                setLoading(false);
-              }
-              return;
-            }
-            if (active) redirectIfSignedIn();
-            return;
-          }
-
-          const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-          const accessToken = hashParams.get('access_token');
-          const refreshToken = hashParams.get('refresh_token');
-          if (accessToken && refreshToken) {
-            const { error: sessionError } = await supabase.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-            });
-            if (sessionError) {
-              if (active) {
-                setError(sessionError.message || 'Could not complete Google sign-in.');
-                setLoading(false);
-              }
-              return;
-            }
-            if (active) redirectIfSignedIn();
-            return;
-          }
-
-          if (active) setLoading(false);
-        } catch (err) {
-          if (active) {
-            setError(err instanceof Error ? err.message : 'Unable to finish Google sign-in.');
-            setLoading(false);
-          }
+    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('App')) {
+      // Handle cold-start deep link if Android recreated the activity while in browser
+      void App.getLaunchUrl().then((launch) => {
+        if (active && launch?.url) {
+          void handleNativeCallbackUrl(launch.url);
         }
+      });
+
+      void App.addListener('appUrlOpen', ({ url }) => {
+        void handleNativeCallbackUrl(url);
       }).then((handle) => {
         if (active) appUrlListener = handle;
         else void handle.remove();
       });
 
+      void App.addListener('appStateChange', ({ isActive }) => {
+        if (!active || !isActive) return;
+        supabase.auth.getSession().then(({ data }) => {
+          if (!active) return;
+          if (data.session) {
+            redirectIfSignedIn();
+          } else {
+            setLoading(false);
+          }
+        });
+      }).then((handle) => {
+        if (active) appStateListener = handle;
+        else void handle.remove();
+      });
+    }
+
+    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Browser')) {
       void Browser.addListener('browserFinished', () => {
         if (active) setLoading(false);
       }).then((handle) => {
@@ -138,6 +173,7 @@ function AuthPage() {
       active = false;
       listener.subscription.unsubscribe();
       void appUrlListener?.remove();
+      void appStateListener?.remove();
       void browserFinishListener?.remove();
     };
   }, [navigate, returnTo, search.place]);
@@ -149,25 +185,29 @@ function AuthPage() {
       await getDeviceInfo();
 
       if (Capacitor.isNativePlatform()) {
-        const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
-          provider: 'google',
-          options: {
-            redirectTo: NATIVE_CALLBACK_URL,
-            skipBrowserRedirect: true,
-            queryParams: {
-              prompt: 'select_account',
-            },
-          },
-        });
+        const hasNativePlugins =
+          Capacitor.isPluginAvailable('Browser') && Capacitor.isPluginAvailable('App');
 
-        if (oauthError || !data?.url) {
-          setError(oauthError?.message || 'Unable to start Google sign-in. Please try again.');
-          setLoading(false);
+        if (hasNativePlugins) {
+          // Omit `prompt: 'select_account'` on native Android to avoid triggering
+          // Google's extra passkey re-verification prompt inside Chrome Custom Tabs.
+          const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+              redirectTo: NATIVE_CALLBACK_URL,
+              skipBrowserRedirect: true,
+            },
+          });
+
+          if (oauthError || !data?.url) {
+            setError(oauthError?.message || 'Unable to start Google sign-in. Please try again.');
+            setLoading(false);
+            return;
+          }
+
+          await Browser.open({ url: data.url });
           return;
         }
-
-        await Browser.open({ url: data.url });
-        return;
       }
 
       const params = new URLSearchParams({ returnTo });
