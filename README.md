@@ -6,10 +6,6 @@ This project was built with AI
 
 **Live app**: (https://godinexus.com/)
 
-## Build
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/8b5b15be-81d7-4bd8-91c0-a06d2323d126).
-
 - **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
 
 ## Development
