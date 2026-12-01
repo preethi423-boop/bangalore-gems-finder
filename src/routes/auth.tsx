@@ -35,6 +35,10 @@ function AuthPage() {
     void getDeviceInfo();
 
     const redirectIfSignedIn = () => {
+      if (returnTo === '/' && search.place) {
+        window.location.replace(`/?place=${encodeURIComponent(search.place)}`);
+        return;
+      }
       void navigate({ to: returnTo });
     };
 
@@ -54,7 +58,7 @@ function AuthPage() {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [navigate, returnTo]);
+  }, [navigate, returnTo, search.place]);
 
   async function handleGoogleSignIn() {
     setError(null);
