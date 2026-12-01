@@ -6,8 +6,8 @@ const config: CapacitorConfig = {
   webDir: "dist",
   server: {
     // The app shell is server-rendered, so the Android wrapper loads the hosted site.
-    // Replace this with your own published URL after you publish the project.
     url: "https://godinexus.com",
+    androidScheme: "https",
     cleartext: false,
   },
   android: {
