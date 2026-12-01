@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -294,7 +294,8 @@ function PlaceCard({ p, onClick }: { p: PlaceLite; onClick: () => void }) {
 }
 
 function Index() {
-  const { session, isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const { session, isAdmin, loading: authLoading } = useAuth();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceLite[]>([]);
   const [showResults, setShowResults] = useState(false);
@@ -738,6 +739,10 @@ function Index() {
   const runSearch = (q: string, overrideRange?: number, overrideNearMe?: boolean) => {
     const value = q.trim();
     if (!value) return;
+    if (!session) {
+      void navigate({ to: "/auth", search: { returnTo: "/" } });
+      return;
+    }
     setQuery(value);
     setShowResults(false);
     setResults([]);
@@ -762,6 +767,10 @@ function Index() {
 
   const select = useCallback(
     (p: PlaceLite) => {
+      if (!session) {
+        void navigate({ to: "/auth", search: { returnTo: "/", place: p.id } });
+        return;
+      }
       pushPlace(p.id);
       setNearMeMode(false);
       closeSearchResults();
@@ -777,11 +786,15 @@ function Index() {
       setFullMap(false);
       selectMutation.mutate({ place: p, range: rangeKm, version: ++requestVersion.current });
     },
-    [selectMutation, rangeKm, closeSearchResults],
+    [session, navigate, selectMutation, rangeKm, closeSearchResults],
   );
 
   const selectById = useCallback(
     (placeId: string) => {
+      if (!session) {
+        void navigate({ to: "/auth", search: { returnTo: "/", place: placeId } });
+        return;
+      }
       pushPlace(placeId);
       setNearMeMode(false);
       closeSearchResults();
@@ -795,18 +808,18 @@ function Index() {
       setFullMap(false);
       selectByIdMutation.mutate({ placeId, range: rangeKm, version: ++requestVersion.current });
     },
-    [selectByIdMutation, rangeKm, closeSearchResults],
+    [session, navigate, selectByIdMutation, rangeKm, closeSearchResults],
   );
 
   // Open a shared link like /?place=<id> straight into that place's details.
   const openedShared = useRef(false);
   useEffect(() => {
-    if (openedShared.current) return;
+    if (openedShared.current || authLoading) return;
     openedShared.current = true;
     const id = new URLSearchParams(window.location.search).get("place");
     if (!id) return;
     selectById(id);
-  }, [selectById]);
+  }, [authLoading, selectById]);
 
   const changeRange = (km: number) => {
     setRangeKm(km);
