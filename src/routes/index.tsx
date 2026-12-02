@@ -300,6 +300,7 @@ function Index() {
     canSearch,
     isFreeTrialExpired,
     deviceMismatch,
+    isLoading: searchAccessLoading,
     openPremiumSearchPopup,
   } = useSearchAccess();
   const [query, setQuery] = useState("");
@@ -745,9 +746,9 @@ function Index() {
 
   useEffect(() => {
     if (isFreeTrialExpired) {
-      closeSearchResults();
+      clearSelection();
     }
-  }, [isFreeTrialExpired, closeSearchResults]);
+  }, [isFreeTrialExpired, clearSelection]);
 
   const requireSearchAccess = useCallback(
     (placeId?: string) => {
@@ -843,12 +844,12 @@ function Index() {
   // Open a shared link like /?place=<id> straight into that place's details.
   const openedShared = useRef(false);
   useEffect(() => {
-    if (openedShared.current || authLoading) return;
+    if (openedShared.current || authLoading || searchAccessLoading) return;
     openedShared.current = true;
     const id = new URLSearchParams(window.location.search).get("place");
     if (!id) return;
     selectById(id);
-  }, [authLoading, selectById]);
+  }, [authLoading, searchAccessLoading, selectById]);
 
   const changeRange = (km: number) => {
     if (session && !canSearch) {
@@ -872,6 +873,11 @@ function Index() {
 
   useEffect(() => {
     const restore = (event: PopStateEvent) => {
+      if (isFreeTrialExpired) {
+        clearSelection();
+        openPremiumSearchPopup();
+        return;
+      }
       const previous = event.state?.nammaSpot as MapSnapshot | undefined;
       if (!previous) return;
       ++requestVersion.current; ++searchVersion.current;
@@ -882,7 +888,7 @@ function Index() {
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [selectMutation.reset, selectByIdMutation.reset, searchMutation.reset, routeMutation.reset]);
+  }, [isFreeTrialExpired, clearSelection, openPremiumSearchPopup, selectMutation.reset, selectByIdMutation.reset, searchMutation.reset, routeMutation.reset]);
 
   const searchMarkers: MapMarker[] =
     !details && results.length > 0
@@ -950,7 +956,11 @@ function Index() {
           center={center}
           main={details}
           markers={markers}
-          onMarkerClick={(p) => select(p)}
+          canSearch={Boolean(session) ? canSearch : true}
+          onBlockedMapClick={() => {
+            requireSearchAccess();
+          }}
+          onMarkerClick={select}
           onPoiSelect={selectById}
           routePolyline={route?.polyline ?? null}
           threeD={Boolean(details)}
