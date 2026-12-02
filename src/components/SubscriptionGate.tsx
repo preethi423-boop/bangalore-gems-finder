@@ -1,9 +1,19 @@
 // Wraps the main map route (src/routes/index.tsx), syncs exploration access
-// with src/lib/access-session.ts, and provides device-verified access state
-// (effectiveTier, canSearch, deviceMismatch) to child components.
+// with src/lib/access-session.ts, and provides device-verified + free-trial
+// access state (effectiveTier, canSearch, isFreeTrialExpired, deviceMismatch)
+// plus the Premium Search subscription popup to child components.
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Link } from '@tanstack/react-router';
+import { Lock, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useDeviceAccess } from '@/hooks/useDeviceAccess';
@@ -15,18 +25,26 @@ export interface SearchAccessContextValue {
   effectiveTier: EffectiveTier;
   canSearch: boolean;
   isPaidAccount: boolean;
+  isFreeTrialExpired: boolean;
+  trialDurationDays: number;
+  firstLoginAt: string | null;
   deviceMismatch: boolean;
   registeredDeviceLabel: string | null;
   isLoading: boolean;
+  openPremiumSearchPopup: () => void;
 }
 
 const SearchAccessContext = createContext<SearchAccessContextValue>({
   effectiveTier: 'free',
   canSearch: false,
   isPaidAccount: false,
+  isFreeTrialExpired: false,
+  trialDurationDays: 2,
+  firstLoginAt: null,
   deviceMismatch: false,
   registeredDeviceLabel: null,
   isLoading: false,
+  openPremiumSearchPopup: () => {},
 });
 
 export function useSearchAccess(): SearchAccessContextValue {
@@ -47,8 +65,13 @@ export function SubscriptionGate({
   const subQuery = useSubscription(session?.user?.id, session?.user?.created_at);
   const access = useDeviceAccess();
   const [now, setNow] = useState(() => Date.now());
+  const [premiumPopupOpen, setPremiumPopupOpen] = useState(false);
+  const autoShownExpiredRef = useRef(false);
 
   const paidMode = subQuery.data?.settings?.paid_mode === true;
+  const trialDurationDays =
+    subQuery.data?.trialDurationDays ?? subQuery.data?.settings?.trial_duration_days ?? 2;
+  const firstLoginAt = subQuery.data?.firstLoginAt ?? null;
   const isAdmin =
     Boolean(subQuery.data?.admin) || authIsAdmin || access.effectiveTier === 'admin';
   const isPaidUser = Boolean(subQuery.data?.isPaidUser) || access.isPaidAccount;
@@ -57,10 +80,11 @@ export function SubscriptionGate({
 
   const trialEndsAtMs = !bypassTrial ? (subQuery.data?.trialEndsAtMs ?? null) : null;
   const showTrialBanner = Boolean(
-    paidMode && session && !bypassTrial && !deviceMismatch && trialEndsAtMs !== null,
+    session && !bypassTrial && !deviceMismatch && trialEndsAtMs !== null,
   );
   const remainingTrialMs = trialEndsAtMs !== null ? Math.max(0, trialEndsAtMs - now) : 0;
   const isFreeTrialActive = showTrialBanner && remainingTrialMs > 0;
+  const isFreeTrialExpired = showTrialBanner && remainingTrialMs <= 0;
 
   useEffect(() => {
     if (!showTrialBanner || trialEndsAtMs === null) return;
@@ -76,18 +100,45 @@ export function SubscriptionGate({
     return () => window.clearInterval(interval);
   }, [showTrialBanner, trialEndsAtMs]);
 
+  // Automatically display the premium subscription popup once when a free user's trial has expired
+  useEffect(() => {
+    if (isFreeTrialExpired) {
+      if (!autoShownExpiredRef.current) {
+        autoShownExpiredRef.current = true;
+        setPremiumPopupOpen(true);
+      }
+    } else {
+      autoShownExpiredRef.current = false;
+      setPremiumPopupOpen(false);
+    }
+  }, [isFreeTrialExpired]);
+
+  const openPremiumSearchPopup = useCallback(() => {
+    setPremiumPopupOpen(true);
+  }, []);
+
+  // Free users who cross trial_duration_days from their first login date are always blocked from search
   const canExplore = subQuery.isLoading
     ? false
-    : !paidMode
+    : isAdmin
       ? true
-      : isAdmin
-        ? true
-        : !deviceMismatch &&
-          (isPaidUser || isFreeTrialActive || Boolean(subQuery.data?.allowed) || access.canSearch);
+      : isPaidUser
+        ? !deviceMismatch
+        : session
+          ? !deviceMismatch && !isFreeTrialExpired && (isFreeTrialActive || (!paidMode && Boolean(subQuery.data?.allowed)))
+          : !paidMode;
 
-  const deadline = !paidMode || isAdmin ? Infinity : (subQuery.data?.deadline ?? Infinity);
+  const deadline = isAdmin
+    ? Infinity
+    : isPaidUser
+      ? (subQuery.data?.deadline ?? Infinity)
+      : session && trialEndsAtMs !== null
+        ? trialEndsAtMs
+        : !paidMode
+          ? Infinity
+          : (subQuery.data?.deadline ?? 0);
 
-  // Sync access-session immediately so explorationSignal() allows place details,
+  // Sync access-session immediately so explorationSignal() allows or aborts place details,
   // nearby queries, and routes as soon as access is verified.
   if (!subQuery.isLoading) {
     updateExplorationAccess(canExplore, deadline);
@@ -101,10 +152,10 @@ export function SubscriptionGate({
 
   const effectiveTier: EffectiveTier = isAdmin
     ? 'admin'
-    : !paidMode
-      ? 'paid'
-      : deviceMismatch
-        ? 'free'
+    : isFreeTrialExpired || deviceMismatch
+      ? 'free'
+      : !paidMode
+        ? 'paid'
         : session &&
             (access.effectiveTier === 'paid' ||
               isPaidUser ||
@@ -116,10 +167,14 @@ export function SubscriptionGate({
   const value: SearchAccessContextValue = {
     effectiveTier,
     canSearch: canExplore,
-    isPaidAccount: Boolean(session) && (isPaidUser || Boolean(subQuery.data?.allowed)),
+    isPaidAccount: Boolean(session) && isPaidUser,
+    isFreeTrialExpired,
+    trialDurationDays,
+    firstLoginAt,
     deviceMismatch,
     registeredDeviceLabel: session ? access.registeredDeviceLabel : null,
     isLoading: subQuery.isLoading || (Boolean(session) && paidMode && access.isLoading),
+    openPremiumSearchPopup,
   };
 
   if (subQuery.isLoading) {
@@ -159,7 +214,7 @@ export function SubscriptionGate({
         </div>
       )}
 
-      {/* Signup-based free trial countdown banner (always bypassed for admin and paid users) */}
+      {/* First-login-based free trial countdown banner (always bypassed for admin and paid users) */}
       {showTrialBanner && (
         <div
           role="status"
@@ -177,12 +232,13 @@ export function SubscriptionGate({
                   <span className="font-mono font-semibold text-white">
                     {formatTrialCountdown(remainingTrialMs)}
                   </span>{' '}
-                  remaining (started from your sign-up date).
+                  remaining (started from your first login date).
                 </>
               ) : (
                 <>
-                  <span className="font-semibold text-amber-200">Free Trial Ended: </span>
-                  Subscribe to continue searching locations and places.
+                  <span className="font-semibold text-amber-200">Free Period Ended: </span>
+                  Your {trialDurationDays}-day free access has expired. Subscribe for premium search
+                  to continue.
                 </>
               )}
             </div>
@@ -194,8 +250,76 @@ export function SubscriptionGate({
                   : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
               }`}
             >
-              {isFreeTrialActive ? 'Upgrade plan' : 'Subscribe now'}
+              {isFreeTrialActive ? 'Upgrade plan' : 'Subscribe for Premium Search'}
             </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Popup modal shown when a free user crosses the free duration and tries to search */}
+      {premiumPopupOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="premium-search-popup-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 px-4 backdrop-blur-sm"
+        >
+          <div className="relative w-full max-w-md rounded-2xl border border-amber-500/35 bg-slate-900 p-6 text-slate-100 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setPremiumPopupOpen(false)}
+              aria-label="Close popup"
+              className="absolute right-3.5 top-3.5 rounded-full p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+              <Lock className="h-5 w-5" />
+            </div>
+
+            <h2 id="premium-search-popup-title" className="text-lg font-semibold text-white">
+              Subscribe for Premium Search
+            </h2>
+
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              Your{' '}
+              <span className="font-semibold text-white">
+                {trialDurationDays}-{trialDurationDays === 1 ? 'day' : 'days'}
+              </span>{' '}
+              free access period (started from your first login
+              {firstLoginAt
+                ? ` on ${new Date(firstLoginAt).toLocaleDateString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}`
+                : ''}
+              ) has ended. All place and location searches are now disabled for free accounts.
+            </p>
+
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              Please subscribe to a Premium plan to unlock unlimited search across Bengaluru and
+              nearby areas.
+            </p>
+
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setPremiumPopupOpen(false)}
+                className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700"
+              >
+                Close
+              </button>
+              <Link
+                to="/subscription"
+                onClick={() => setPremiumPopupOpen(false)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-teal-400"
+              >
+                <Sparkles className="h-4 w-4" />
+                Subscribe for Premium Search
+              </Link>
+            </div>
           </div>
         </div>
       )}

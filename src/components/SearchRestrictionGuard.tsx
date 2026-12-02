@@ -12,7 +12,15 @@ interface SearchRestrictionGuardProps {
 
 export function SearchRestrictionGuard({ children }: SearchRestrictionGuardProps) {
   const { session } = useAuth();
-  const { canSearch, deviceMismatch, registeredDeviceLabel, isLoading } = useSearchAccess();
+  const {
+    canSearch,
+    isFreeTrialExpired,
+    trialDurationDays,
+    deviceMismatch,
+    registeredDeviceLabel,
+    isLoading,
+    openPremiumSearchPopup,
+  } = useSearchAccess();
 
   if (isLoading) {
     return (
@@ -53,6 +61,20 @@ export function SearchRestrictionGuard({ children }: SearchRestrictionGuardProps
           >
             Continue with Google
           </Link>
+        </div>
+      ) : isFreeTrialExpired ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-300">
+            Your <strong>{trialDurationDays}-day</strong> free period has ended. Subscribe for
+            premium search to continue searching locations and places.
+          </p>
+          <button
+            type="button"
+            onClick={openPremiumSearchPopup}
+            className="rounded-lg bg-teal-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-teal-400"
+          >
+            Subscribe for Premium Search
+          </button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
