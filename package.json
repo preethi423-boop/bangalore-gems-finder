@@ -14,6 +14,8 @@
   "dependencies": {
     "@ai-sdk/openai": "^3",
     "@capacitor/android": "^8.4.2",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/browser": "^8.0.0",
     "@capacitor/core": "^8.4.2",
     "@hookform/resolvers": "^5.2.2",
     "@lovable.dev/cloud-auth-js": "^1.0.0",
@@ -70,7 +72,7 @@
     "tw-animate-css": "^1.3.4",
     "vaul": "^1.1.2",
     "vite-tsconfig-paths": "^6.0.2",
-    "zod": "^3.24.2"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.4.2",
@@ -96,5 +98,9 @@
     "typescript-eslint": "^8.56.1",
     "vite": "^8.1.5",
     "vitest": "^5.0.3"
+  },
+  "overrides": {
+    "esbuild": "^0.28.1",
+    "zod": "$zod"
   }
 }

@@ -47,7 +47,11 @@ export function SubscriptionAdmin({ userId }: { userId: string }) {
     if (error) throw error;
   }, onSuccess: async () => {
     dirty.current = false; setEdited(false);
-    await client.invalidateQueries({ queryKey: ["subscription-access"] });
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["subscription-access"] }),
+      client.invalidateQueries({ queryKey: ["admin-free-users"] }),
+      client.invalidateQueries({ queryKey: ["device-access"] }),
+    ]);
   } });
   return <section className="mt-6 border-t border-border pt-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Subscription access</h2><Badge variant="secondary">Live: {query.data?.settings?.paid_mode ? "Subscription required" : "Free access"}</Badge></div>
@@ -60,8 +64,8 @@ export function SubscriptionAdmin({ userId }: { userId: string }) {
             <div className="space-y-2"><Label htmlFor="monthly-price">Monthly price (₹)</Label><Input id="monthly-price" type="number" min="0.01" max="99999999.99" step="0.01" value={monthly} onChange={e => { edit(); setMonthly(e.target.value); }} /></div>
             <div className="space-y-2"><Label htmlFor="yearly-price">Yearly price (₹)</Label><Input id="yearly-price" type="number" min="0.01" max="99999999.99" step="0.01" value={yearly} onChange={e => { edit(); setYearly(e.target.value); }} /></div>
           </div>
-          <div className="space-y-2"><Label htmlFor="trial-days">Free trial duration</Label><Select value={days} onValueChange={value => { edit(); setDays(value); }}><SelectTrigger id="trial-days"><SelectValue /></SelectTrigger><SelectContent>{Array.from({ length: 15 }, (_, i) => <SelectItem key={i + 1} value={String(i + 1)}>{i + 1} {i === 0 ? "day" : "days"}</SelectItem>)}</SelectContent></Select><p className="text-xs text-muted-foreground">Applies to new trials. Existing trial end dates stay unchanged.</p></div>
-          <div className="border-l-2 border-primary pl-3 text-sm"><ShieldCheck className="mb-2 size-4 text-primary" /><p>Admins always retain access. Free mode does not start new trials.</p></div>
+          <div className="space-y-2"><Label htmlFor="trial-days">Free trial duration</Label><Select value={days} onValueChange={value => { edit(); setDays(value); }}><SelectTrigger id="trial-days"><SelectValue /></SelectTrigger><SelectContent>{Array.from({ length: 15 }, (_, i) => <SelectItem key={i + 1} value={String(i + 1)}>{i + 1} {i === 0 ? "day" : "days"}</SelectItem>)}</SelectContent></Select><p className="text-xs text-muted-foreground">Countdown starts from each user&apos;s first website login date and always bypasses admin and paid users. Once a free user crosses this duration, all search stops working and prompts them to subscribe for premium search.</p></div>
+          <div className="border-l-2 border-primary pl-3 text-sm"><ShieldCheck className="mb-2 size-4 text-primary" /><p>Admins and active paid subscribers always retain full search access.</p></div>
           <div className="space-y-3 border-t border-border pt-4"><h3 className="font-semibold">UPI receiving account</h3><div className="space-y-2"><Label htmlFor="upi-id">UPI ID</Label><Input id="upi-id" placeholder="name@bank" maxLength={100} value={upi} onChange={e => { edit(); setUpi(e.target.value); }} /></div><div className="space-y-2"><Label htmlFor="upi-name">Account holder name</Label><Input id="upi-name" maxLength={100} value={payee} onChange={e => { edit(); setPayee(e.target.value); }} /></div><p className="text-xs text-muted-foreground">Saved account and QR previews only. Verified visitor payments use Razorpay and settle through its linked bank account, not this saved UPI ID. Play Store setup is pending.</p></div>
           <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!edited}><Save className="size-4" />{save.isPending ? "Saving…" : "Save access settings"}</Button><Button type="button" variant="outline" disabled={!edited} onClick={() => { restore(); save.reset(); }}><RotateCcw className="size-4" /> Discard</Button></div>
         </fieldset>
@@ -74,6 +78,7 @@ export function SubscriptionAdmin({ userId }: { userId: string }) {
         <SubscriptionPlans monthly={m} yearly={y} />
         {validUpi(upi.trim(), payee.trim()) ? <div className="mt-6 space-y-5"><h3 className="text-sm font-semibold">UPI QR previews · admin only</h3>{m && m > 0 ? <UpiPreview id={upi.trim()} name={payee.trim()} amount={m} plan="Monthly" /> : null}{y && y > 0 ? <UpiPreview id={upi.trim()} name={payee.trim()} amount={y} plan="Yearly" /> : null}</div> : null}
         <Button className="mt-6" disabled>{paid ? `Sign in to start ${days}-day trial` : "Explore for free"}</Button>
+        <p className="mt-3 text-xs text-muted-foreground">Need help? Contact support at <a href="mailto:discover@godinexus.com" className="font-medium text-foreground underline hover:opacity-80">discover@godinexus.com</a>.</p>
         <p className="mt-3 text-xs text-muted-foreground">No payment is taken for the trial. Visitor payments are verified by Razorpay; Play Store payments are pending.</p>
       </aside>
     </div>

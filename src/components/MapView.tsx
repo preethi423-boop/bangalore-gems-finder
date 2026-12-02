@@ -74,6 +74,8 @@ type Props = {
   markers: MapMarker[];
   onMarkerClick?: (p: PlaceLite) => void;
   onPoiSelect?: (placeId: string) => void;
+  onBlockedMapClick?: () => void;
+  canSearch?: boolean;
   routePolyline?: string | null;
   threeD?: boolean;
 };
@@ -84,6 +86,8 @@ export function MapView({
   markers,
   onMarkerClick,
   onPoiSelect,
+  onBlockedMapClick,
+  canSearch = true,
   routePolyline,
   threeD,
 }: Props) {
@@ -93,6 +97,12 @@ export function MapView({
   const line = useRef<any>(null);
   const poiRef = useRef(onPoiSelect);
   poiRef.current = onPoiSelect;
+  const markerClickRef = useRef(onMarkerClick);
+  markerClickRef.current = onMarkerClick;
+  const blockedClickRef = useRef(onBlockedMapClick);
+  blockedClickRef.current = onBlockedMapClick;
+  const canSearchRef = useRef(canSearch);
+  canSearchRef.current = canSearch;
   const [satellite, setSatellite] = useState(false);
   const satelliteRef = useRef(satellite);
   satelliteRef.current = satellite;
@@ -121,9 +131,16 @@ export function MapView({
             rotateControl: true,
             tiltInteractionEnabled: true,
             gestureHandling: "greedy",
+            clickableIcons: canSearchRef.current,
           });
-          // Tapping any Google POI on the map loads that place's full details.
+          // Tapping any Google POI or map location: block and prompt for premium
+          // when search access has expired; otherwise load the place's details.
           map.current.addListener("click", (e: any) => {
+            if (!canSearchRef.current) {
+              e?.stop?.();
+              blockedClickRef.current?.();
+              return;
+            }
             if (e?.placeId) {
               e.stop?.();
               poiRef.current?.(e.placeId);
@@ -140,16 +157,16 @@ export function MapView({
     };
   }, []);
 
+  // Dynamically disable Google's built-in clickable POI icons whenever search is blocked
+  useEffect(() => {
+    if (!map.current) return;
+    map.current.setOptions({ clickableIcons: canSearch });
+  }, [canSearch]);
+
   useEffect(() => {
     if (!map.current) return;
     map.current.panTo(center);
   }, [center.lat, center.lng]);
-
-  // Swap to a tilted 3D aerial view once a place is selected.
-  useEffect(() => {
-    if (threeD) setSatellite(true);
-    else setSatellite(false);
-  }, [threeD, center.lat, center.lng]);
 
   useEffect(() => {
     let raf = 0;
@@ -175,16 +192,22 @@ export function MapView({
       }
       if (threeD) {
         map.current.setCenter(center);
-        map.current.setZoom(19);
-        // 45° aerial imagery only kicks in once the tiles for this zoom exist,
-        // so re-apply tilt/heading after the first tile load.
-        const tiltIn = () => {
-          map.current.setTilt(45);
-          map.current.setHeading(45);
-        };
-        tiltIn();
-        window.google.maps.event.addListenerOnce(map.current, "tilesloaded", tiltIn);
-        window.google.maps.event.addListenerOnce(map.current, "idle", tiltIn);
+        if (satellite) {
+          map.current.setZoom(19);
+          // 45° aerial imagery only kicks in once the tiles for this zoom exist,
+          // so re-apply tilt/heading after the first tile load.
+          const tiltIn = () => {
+            map.current.setTilt(45);
+            map.current.setHeading(45);
+          };
+          tiltIn();
+          window.google.maps.event.addListenerOnce(map.current, "tilesloaded", tiltIn);
+          window.google.maps.event.addListenerOnce(map.current, "idle", tiltIn);
+        } else {
+          map.current.setTilt(0);
+          map.current.setHeading(0);
+          map.current.setZoom(16);
+        }
       } else {
         map.current.setTilt(0);
         map.current.setHeading(0);
@@ -193,7 +216,7 @@ export function MapView({
     };
     apply();
     return () => clearTimeout(raf);
-  }, [threeD, center.lat, center.lng]);
+  }, [threeD, satellite, center.lat, center.lng]);
 
   useEffect(() => {
     if (!map.current || !window.google) return;
@@ -220,10 +243,16 @@ export function MapView({
           strokeWeight: 2,
         },
       });
-      marker.addListener("click", () => onMarkerClick?.(p));
+      marker.addListener("click", () => {
+        if (!canSearchRef.current) {
+          blockedClickRef.current?.();
+          return;
+        }
+        markerClickRef.current?.(p);
+      });
       drawn.current.push(marker);
     });
-  }, [main?.id, markers, onMarkerClick]);
+  }, [main?.id, markers]);
 
   useEffect(() => {
     if (!map.current || !window.google?.maps?.geometry) return;

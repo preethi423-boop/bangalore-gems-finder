@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -36,6 +36,8 @@ import {
   Plus,
   X,
   ListOrdered,
+  LocateFixed,
+  Play,
 } from "lucide-react";
 import { MapView, type MapMarker } from "@/components/MapView";
 import { SharePlaceCard } from "@/components/SharePlaceCard";
@@ -44,7 +46,7 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { FavoritesSheet } from "@/components/FavoritesSheet";
 import { PromoStrip } from "@/components/PromoStrip";
 import { ExploreNearby } from "@/components/ExploreNearby";
-import { SubscriptionGate } from "@/components/SubscriptionGate";
+import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -52,7 +54,10 @@ import { activeUserKey, getUserKey, isMapsKeyRejected } from "@/lib/user-key";
 import { isFavorite, toggleFavorite } from "@/lib/favorites";
 import { useAuth } from "@/hooks/useAuth";
 import { explorationSignal } from "@/lib/access-session";
-
+import {
+  inferMarkerKind,
+  searchPlacesWithLocation,
+} from "@/lib/nearby-search";
 
 import {
   searchPlacesWithKey,
@@ -108,6 +113,145 @@ const GROUP_ICON: Record<string, typeof Car> = {
 const QUICK = ["Lalbagh", "MG Road", "Nandi Hills", "VV Puram Food Street", "Cubbon Park"];
 const RANGES: number[] = [5, 10, 25];
 
+const EXPLICIT_NEAR_ME_RE = /\b(near\s*me|nearby|around\s*me|close\s*to\s*me|nearest|closest)\b/i;
+
+function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function filterNearbyByRange(
+  groups: NearbyGroup[],
+  origin: { lat: number; lng: number },
+  maxKm: number,
+): NearbyGroup[] {
+  return groups.map((group) => ({
+    ...group,
+    places: group.places
+      .map((p) => ({ p, d: distanceKm(origin, p) }))
+      .filter(({ d }) => d <= maxKm)
+      .sort((a, b) => a.d - b.d)
+      .map(({ p }) => p),
+  }));
+}
+
+async function searchPlacesPaginated({
+  query,
+  apiKey,
+  origin,
+  radiusKm,
+  maxPages = 3,
+}: {
+  query: string;
+  apiKey: string;
+  origin?: { lat: number; lng: number } | null;
+  radiusKm?: number;
+  maxPages?: number;
+}): Promise<PlaceLite[]> {
+  const seen = new Set<string>();
+  const collected: PlaceLite[] = [];
+  let pageToken: string | undefined;
+
+  const baseBody: Record<string, unknown> = {
+    textQuery: query,
+    pageSize: 20,
+    languageCode: "en",
+  };
+  if (origin && radiusKm) {
+    baseBody.locationBias = {
+      circle: {
+        center: { latitude: origin.lat, longitude: origin.lng },
+        radius: Math.min(Math.max(radiusKm * 1000, 1000), 50000),
+      },
+    };
+  }
+
+  for (let page = 0; page < maxPages; page++) {
+    const body = pageToken ? { ...baseBody, pageToken } : baseBody;
+    const fetchPage = () =>
+      fetch("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": apiKey,
+          "X-Goog-FieldMask":
+            "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.primaryTypeDisplayName,nextPageToken",
+        },
+        body: JSON.stringify(body),
+      });
+    let res = await fetchPage();
+    if (!res.ok && page > 0 && res.status === 400) {
+      await new Promise((r) => setTimeout(r, 350));
+      res = await fetchPage();
+    }
+    if (!res.ok) {
+      if (page === 0) throw new Error(`places-search-${res.status}`);
+      break;
+    }
+    const json = (await res.json()) as {
+      places?: Array<{
+        id?: string;
+        displayName?: { text?: string };
+        formattedAddress?: string;
+        location?: { latitude?: number; longitude?: number };
+        rating?: number;
+        userRatingCount?: number;
+        primaryTypeDisplayName?: { text?: string };
+      }>;
+      nextPageToken?: string;
+    };
+
+    for (const raw of json.places ?? []) {
+      const id = raw.id;
+      const lat = raw.location?.latitude;
+      const lng = raw.location?.longitude;
+      if (!id || lat == null || lng == null || seen.has(id)) continue;
+      seen.add(id);
+      collected.push({
+        id,
+        name: raw.displayName?.text ?? "Unnamed place",
+        address: raw.formattedAddress ?? "",
+        lat,
+        lng,
+        rating: raw.rating,
+        ratingCount: raw.userRatingCount,
+        primaryType: raw.primaryTypeDisplayName?.text,
+      });
+    }
+
+    if (!json.nextPageToken) break;
+    pageToken = json.nextPageToken;
+  }
+
+  return collected;
+}
+
+function buildGoogleMapsDirectionsUrl(
+  destination: { lat: number; lng: number },
+  waypoints: Array<{ lat: number; lng: number }> = [],
+) {
+  const params = new URLSearchParams({
+    api: "1",
+    destination: `${destination.lat},${destination.lng}`,
+    travelmode: "driving",
+    dir_action: "navigate",
+  });
+  if (waypoints.length > 0) {
+    params.set(
+      "waypoints",
+      waypoints.map((w) => `${w.lat},${w.lng}`).join("|"),
+    );
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
 type MapSnapshot = {
   query: string; results: PlaceLite[]; details: PlaceDetails | null; nearby: NearbyGroup[];
   center: typeof BLR; route: RouteResult | null; rangeKm: number; lastPlace: PlaceLite | null;
@@ -150,9 +294,21 @@ function PlaceCard({ p, onClick }: { p: PlaceLite; onClick: () => void }) {
 }
 
 function Index() {
-  const { session, isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const { session, isAdmin, loading: authLoading } = useAuth();
+  const {
+    canSearch,
+    isFreeTrialExpired,
+    deviceMismatch,
+    isLoading: searchAccessLoading,
+    openPremiumSearchPopup,
+  } = useSearchAccess();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceLite[]>([]);
+  const [showResults, setShowResults] = useState(false);
+  const [resultDistances, setResultDistances] = useState<Record<string, number>>({});
+  const [nearMeMode, setNearMeMode] = useState(false);
+  const [lastNearbyQuery, setLastNearbyQuery] = useState<string | null>(null);
   const [details, setDetails] = useState<PlaceDetails | null>(null);
   const [nearby, setNearby] = useState<NearbyGroup[]>([]);
   const [center, setCenter] = useState(BLR);
@@ -160,6 +316,7 @@ function Index() {
   const [userKey, setUserKeyState] = useState("");
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [routeStops, setRouteStops] = useState<string[] | null>(null);
+  const [routeWaypoints, setRouteWaypoints] = useState<Array<{ lat: number; lng: number }>>([]);
   const [planRouteOn, setPlanRouteOn] = useState(false);
   const [routePlaces, setRoutePlaces] = useState<PlaceLite[]>([]);
   const [rangeKm, setRangeKm] = useState(5);
@@ -173,11 +330,11 @@ function Index() {
   const searchVersion = useRef(0);
   const snapshot = useRef<MapSnapshot | null>(null);
   const dragStart = useRef<{ y: number; snap: typeof sheet } | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setSaved(details ? isFavorite(details.id) : false);
   }, [details, favVersion]);
-
 
   const SHEET_H: Record<"peek" | "half" | "full", string> = {
     peek: "16vh",
@@ -204,21 +361,149 @@ function Index() {
   const doNearby = useServerFn(getNearby);
 
   const searchMutation = useMutation({
-    mutationFn: async ({ q, version }: { q: string; version: number }) => ({
-      data: await (userKey ? searchPlacesWithKey(userKey, q) : doSearch({ data: { query: q } })), version,
-    }),
-    onSuccess: ({ data, version }) => {
+    mutationFn: async ({
+      q,
+      version,
+      range,
+      forceNearMe,
+    }: {
+      q: string;
+      version: number;
+      range: number;
+      forceNearMe: boolean;
+    }) => {
+      explorationSignal();
+      const explicitNearMe = EXPLICIT_NEAR_ME_RE.test(q);
+      const useNearby = forceNearMe || explicitNearMe;
+      const browserKey =
+        userKey ||
+        ((import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY as string | undefined) ??
+          "");
+
+      if (useNearby && browserKey) {
+        let origin = center;
+        let usedCurrentLocation = false;
+        try {
+          origin = await getMyLocation();
+          usedCurrentLocation = true;
+        } catch {
+          origin = center;
+        }
+
+        try {
+          const allPlaces = await searchPlacesPaginated({
+            query: q,
+            apiKey: browserKey,
+            origin,
+            radiusKm: range,
+            maxPages: 3,
+          });
+          const withDist = allPlaces
+            .map((p) => ({ p, d: distanceKm(origin, p) }))
+            .filter(({ d }) => d <= range)
+            .sort((a, b) => a.d - b.d);
+          return {
+            data: withDist.map(({ p }) => p),
+            distances: Object.fromEntries(
+              withDist.map(({ p, d }) => [p.id, Math.round(d * 10) / 10]),
+            ),
+            origin,
+            usedCurrentLocation,
+            wasNearby: true,
+            radiusKm: range,
+            queryText: q,
+            version,
+          };
+        } catch {
+          const res = await searchPlacesWithLocation({
+            query: q,
+            apiKey: browserKey,
+            fallbackCenter: center,
+            radiusKm: range,
+            strictRadius: true,
+          });
+          return {
+            data: res.places as PlaceLite[],
+            distances: Object.fromEntries(res.places.map((p) => [p.id, p.distanceKm])),
+            origin: res.origin,
+            usedCurrentLocation: res.usedCurrentLocation,
+            wasNearby: true,
+            radiusKm: res.radiusKm,
+            queryText: q,
+            version,
+          };
+        }
+      }
+
+      let data: PlaceLite[];
+      if (browserKey) {
+        try {
+          data = await searchPlacesPaginated({
+            query: q,
+            apiKey: browserKey,
+            origin: BLR,
+            radiusKm: 50,
+            maxPages: 3,
+          });
+        } catch {
+          data = await (userKey ? searchPlacesWithKey(userKey, q) : doSearch({ data: { query: q } }));
+        }
+      } else {
+        data = await doSearch({ data: { query: q } });
+      }
+      return {
+        data,
+        distances: {} as Record<string, number>,
+        origin: null as { lat: number; lng: number } | null,
+        usedCurrentLocation: false,
+        wasNearby: false,
+        radiusKm: range,
+        queryText: q,
+        version,
+      };
+    },
+    onSuccess: ({ data, distances, origin, usedCurrentLocation, wasNearby, radiusKm, queryText, version }) => {
       if (version !== searchVersion.current) return;
       setResults(data);
-      setError(data.length ? null : "No places found. Try another name.");
+      setShowResults(data.length > 0);
+      setResultDistances(distances);
+      if (wasNearby) {
+        setLastNearbyQuery(queryText);
+        setDetails(null);
+        setNearby([]);
+        setLastPlace(null);
+        setRoute(null);
+        setRouteStops(null);
+        setRouteWaypoints([]);
+        if (origin) setCenter(origin);
+        setSheet("peek");
+      } else {
+        setLastNearbyQuery(null);
+      }
+
+      if (!data.length) {
+        setError(
+          wasNearby
+            ? `No matching places found within ${radiusKm} km${usedCurrentLocation ? " of your location" : ""}. Try 10 km or 25 km.`
+            : "No places found. Try another name.",
+        );
+      } else if (wasNearby && !usedCurrentLocation) {
+        setError("Location permission was unavailable—showing results near the current map area.");
+      } else {
+        setError(null);
+      }
     },
-    onError: (_, { version }) => { if (version === searchVersion.current) setError("Could not search right now. Please try again."); },
+    onError: (_, { version }) => {
+      if (version === searchVersion.current) {
+        setError("Could not search right now. Please try again.");
+      }
+    },
   });
 
   const selectMutation = useMutation({
     mutationFn: async ({ place, range, version }: { place: PlaceLite; range: number; version: number }) => {
       explorationSignal();
-      const [d, n] = await Promise.all([
+      const [d, rawNearby] = await Promise.all([
         userKey
           ? getPlaceDetailsWithKey(userKey, place.id)
           : doDetails({ data: { placeId: place.id } }),
@@ -226,6 +511,7 @@ function Index() {
           ? getNearbyWithKey(userKey, place.lat, place.lng, range)
           : doNearby({ data: { lat: place.lat, lng: place.lng, rangeKm: range } }),
       ]);
+      const n = filterNearbyByRange(rawNearby, { lat: d.lat, lng: d.lng }, range);
       return { d, n, version };
     },
     onSuccess: ({ d, n, version }) => {
@@ -235,7 +521,35 @@ function Index() {
       setCenter({ lat: d.lat, lng: d.lng });
       setError(null);
     },
-    onError: (_, { version }) => { if (version === requestVersion.current) setError("Could not load this place's details."); },
+    onError: (_, { version }) => {
+      if (version === requestVersion.current) setError("Could not load this place's details.");
+    },
+  });
+
+  const selectByIdMutation = useMutation({
+    mutationFn: async ({ placeId, range, version }: { placeId: string; range: number; version: number }) => {
+      explorationSignal();
+      const d = userKey
+        ? await getPlaceDetailsWithKey(userKey, placeId)
+        : await doDetails({ data: { placeId } });
+      explorationSignal();
+      const rawNearby = userKey
+        ? await getNearbyWithKey(userKey, d.lat, d.lng, range)
+        : await doNearby({ data: { lat: d.lat, lng: d.lng, rangeKm: range } });
+      const n = filterNearbyByRange(rawNearby, { lat: d.lat, lng: d.lng }, range);
+      return { d, n, version };
+    },
+    onSuccess: ({ d, n, version }) => {
+      if (version !== requestVersion.current) return;
+      setDetails(d);
+      setNearby(n);
+      setLastPlace(d);
+      setCenter({ lat: d.lat, lng: d.lng });
+      setError(null);
+    },
+    onError: (_, { version }) => {
+      if (version === requestVersion.current) setError("Could not load details for that spot.");
+    },
   });
 
   const getMyLocation = () =>
@@ -272,6 +586,7 @@ function Index() {
     onSuccess: (r) => {
       setRoute(r);
       setRouteStops(null);
+      setRouteWaypoints([]);
       setPlanRouteOn(false);
       setError(null);
     },
@@ -301,11 +616,12 @@ function Index() {
       }
       labels.push(`Visit: ${dest.name}`);
       const r = await computeRouteWithKey(key, origin, { lat: dest.lat, lng: dest.lng }, "DRIVE", stops);
-      return { r, labels };
+      return { r, labels, stops };
     },
-    onSuccess: ({ r, labels }) => {
+    onSuccess: ({ r, labels, stops }) => {
       setRoute(r);
       setRouteStops(labels);
+      setRouteWaypoints(stops);
       setPlanRouteOn(true);
       setError(null);
     },
@@ -327,6 +643,7 @@ function Index() {
       if (version !== requestVersion.current) return;
       setRoute(r);
       setRouteStops([`EV charging: ${r.evStation?.name}`, `Visit: ${destinationName}`]);
+      setRouteWaypoints(r.evStation ? [{ lat: r.evStation.lat, lng: r.evStation.lng }] : []);
       setPlanRouteOn(false);
       setError(null);
       setSheet("half");
@@ -334,8 +651,55 @@ function Index() {
     onError: routeError,
   });
 
+  const closeSearchResults = useCallback(() => {
+    ++searchVersion.current;
+    searchMutation.reset();
+    setShowResults(false);
+    setResults([]);
+    setResultDistances({});
+    setLastNearbyQuery(null);
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, [searchMutation.reset]);
+
+  useEffect(() => {
+    if (!showResults) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        closeSearchResults();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeSearchResults();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showResults, closeSearchResults]);
+
+  const clearSelection = useCallback(() => {
+    ++requestVersion.current;
+    selectMutation.reset();
+    selectByIdMutation.reset();
+    closeSearchResults();
+    setDetails(null);
+    setNearby([]);
+    setLastPlace(null);
+    setRoute(null);
+    setRouteStops(null);
+    setRouteWaypoints([]);
+    setPlanRouteOn(false);
+    setError(null);
+    setSheet("peek");
+  }, [closeSearchResults, selectMutation.reset, selectByIdMutation.reset]);
+
   const addToRoute = (p: PlaceLite) => {
     setRoutePlaces((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
+    closeSearchResults();
   };
 
   const removeFromRoute = (id: string) => {
@@ -358,11 +722,12 @@ function Index() {
         "DRIVE",
         intermediates,
       );
-      return { r, labels: places.map((p, i) => `Stop ${i + 1}: ${p.name}`) };
+      return { r, labels: places.map((p, i) => `Stop ${i + 1}: ${p.name}`), intermediates };
     },
-    onSuccess: ({ r, labels }) => {
+    onSuccess: ({ r, labels, intermediates }) => {
       setRoute(r);
       setRouteStops(labels);
+      setRouteWaypoints(intermediates);
       setPlanRouteOn(false);
       setError(null);
       setSheet("half");
@@ -370,12 +735,60 @@ function Index() {
     onError: routeError,
   });
 
-  const runSearch = (q: string) => {
+  const openGoogleMapsDirections = useCallback(
+    (destination: { lat: number; lng: number }, waypoints: Array<{ lat: number; lng: number }> = []) => {
+      closeSearchResults();
+      const url = buildGoogleMapsDirectionsUrl(destination, waypoints);
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    [closeSearchResults],
+  );
+
+  useEffect(() => {
+    if (isFreeTrialExpired) {
+      clearSelection();
+    }
+  }, [isFreeTrialExpired, clearSelection]);
+
+  const requireSearchAccess = useCallback(
+    (placeId?: string) => {
+      if (!session) {
+        void navigate({
+          to: "/auth",
+          search: placeId ? { returnTo: "/", place: placeId } : { returnTo: "/" },
+        });
+        return false;
+      }
+      if (!canSearch) {
+        if (deviceMismatch) {
+          setError(
+            "Location and place search is disabled on this device. Use your registered payment device.",
+          );
+        } else {
+          setError("Your free search period has ended. Subscribe for premium search to continue.");
+          openPremiumSearchPopup();
+        }
+        return false;
+      }
+      return true;
+    },
+    [session, canSearch, deviceMismatch, openPremiumSearchPopup, navigate],
+  );
+
+  const runSearch = (q: string, overrideRange?: number, overrideNearMe?: boolean) => {
     const value = q.trim();
     if (!value) return;
+    if (!requireSearchAccess()) return;
     setQuery(value);
+    setShowResults(false);
     setResults([]);
-    searchMutation.mutate({ q: value, version: ++searchVersion.current });
+    setResultDistances({});
+    searchMutation.mutate({
+      q: value,
+      version: ++searchVersion.current,
+      range: overrideRange ?? rangeKm,
+      forceNearMe: overrideNearMe ?? nearMeMode,
+    });
   };
 
   const pushPlace = (id: string) => {
@@ -390,76 +803,66 @@ function Index() {
 
   const select = useCallback(
     (p: PlaceLite) => {
+      if (!requireSearchAccess(p.id)) return;
       pushPlace(p.id);
-      setResults([]);
+      setNearMeMode(false);
+      closeSearchResults();
       setDetails(null);
       setNearby([]);
       setRoute(null);
       setRouteStops(null);
+      setRouteWaypoints([]);
       setPlanRouteOn(false);
       setLastPlace(p);
       setCenter({ lat: p.lat, lng: p.lng });
-      setSheet("peek");
+      setSheet("half");
       setFullMap(false);
       selectMutation.mutate({ place: p, range: rangeKm, version: ++requestVersion.current });
     },
-    [selectMutation, rangeKm],
+    [requireSearchAccess, selectMutation, rangeKm, closeSearchResults],
   );
-
-  const selectByIdMutation = useMutation({
-    mutationFn: async ({ placeId, range, version }: { placeId: string; range: number; version: number }) => {
-      explorationSignal();
-      const d = userKey
-        ? await getPlaceDetailsWithKey(userKey, placeId)
-        : await doDetails({ data: { placeId } });
-      explorationSignal();
-      const n = userKey
-        ? await getNearbyWithKey(userKey, d.lat, d.lng, range)
-        : await doNearby({ data: { lat: d.lat, lng: d.lng, rangeKm: range } });
-      return { d, n, version };
-    },
-    onSuccess: ({ d, n, version }) => {
-      if (version !== requestVersion.current) return;
-      setDetails(d);
-      setNearby(n);
-      setLastPlace(d);
-      setCenter({ lat: d.lat, lng: d.lng });
-      setError(null);
-    },
-    onError: (_, { version }) => { if (version === requestVersion.current) setError("Could not load details for that spot."); },
-  });
 
   const selectById = useCallback(
     (placeId: string) => {
+      if (!requireSearchAccess(placeId)) return;
       pushPlace(placeId);
-      setResults([]);
+      setNearMeMode(false);
+      closeSearchResults();
       setDetails(null);
       setNearby([]);
       setRoute(null);
       setRouteStops(null);
+      setRouteWaypoints([]);
       setPlanRouteOn(false);
       setSheet("half");
       setFullMap(false);
       selectByIdMutation.mutate({ placeId, range: rangeKm, version: ++requestVersion.current });
     },
-    [selectByIdMutation, rangeKm],
+    [requireSearchAccess, selectByIdMutation, rangeKm, closeSearchResults],
   );
 
   // Open a shared link like /?place=<id> straight into that place's details.
   const openedShared = useRef(false);
   useEffect(() => {
-    if (openedShared.current) return;
+    if (openedShared.current || authLoading || searchAccessLoading) return;
     openedShared.current = true;
     const id = new URLSearchParams(window.location.search).get("place");
     if (!id) return;
     selectById(id);
-  }, [selectById]);
+  }, [authLoading, searchAccessLoading, selectById]);
 
   const changeRange = (km: number) => {
+    if (session && !canSearch) {
+      requireSearchAccess();
+      return;
+    }
     setRangeKm(km);
-    if (lastPlace) {
+    const activePlace = details ?? lastPlace;
+    if (activePlace) {
       setNearby([]);
-      selectMutation.mutate({ place: lastPlace, range: km, version: ++requestVersion.current });
+      selectMutation.mutate({ place: activePlace, range: km, version: ++requestVersion.current });
+    } else if (lastNearbyQuery) {
+      runSearch(lastNearbyQuery, km, true);
     }
   };
 
@@ -470,24 +873,34 @@ function Index() {
 
   useEffect(() => {
     const restore = (event: PopStateEvent) => {
+      if (isFreeTrialExpired) {
+        clearSelection();
+        openPremiumSearchPopup();
+        return;
+      }
       const previous = event.state?.nammaSpot as MapSnapshot | undefined;
       if (!previous) return;
       ++requestVersion.current; ++searchVersion.current;
       selectMutation.reset(); selectByIdMutation.reset(); searchMutation.reset(); routeMutation.reset();
-      setQuery(previous.query); setResults(previous.results); setDetails(previous.details); setNearby(previous.nearby);
-      setCenter(previous.center); setRoute(previous.route); setRouteStops(null); setPlanRouteOn(false); setRangeKm(previous.rangeKm); setLastPlace(previous.lastPlace);
+      setQuery(previous.query); setResults(previous.results); setShowResults(previous.results.length > 0); setDetails(previous.details); setNearby(previous.nearby);
+      setCenter(previous.center); setRoute(previous.route); setRouteStops(null); setRouteWaypoints([]); setPlanRouteOn(false); setRangeKm(previous.rangeKm); setLastPlace(previous.lastPlace);
       setSheet(previous.sheet); setFullMap(previous.fullMap); setDepth(previous.depth); setError(null);
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [selectMutation.reset, selectByIdMutation.reset, searchMutation.reset, routeMutation.reset]);
+  }, [isFreeTrialExpired, clearSelection, openPremiumSearchPopup, selectMutation.reset, selectByIdMutation.reset, searchMutation.reset, routeMutation.reset]);
 
+  const searchMarkers: MapMarker[] =
+    !details && results.length > 0
+      ? results.map((p) => ({ ...p, kind: inferMarkerKind(query) }))
+      : [];
   const nearbyMarkers: MapMarker[] = nearby
     .flatMap((g) => g.places.map((p) => ({ ...p, kind: g.key })))
     .slice(0, 40);
+  const baseMarkers = nearbyMarkers.length > 0 ? nearbyMarkers : searchMarkers;
   const markers: MapMarker[] = route?.evStation
-    ? [{ ...route.evStation, kind: "evcar" }, ...nearbyMarkers.filter((p) => p.id !== route.evStation?.id)]
-    : nearbyMarkers;
+    ? [{ ...route.evStation, kind: "evcar" }, ...baseMarkers.filter((p) => p.id !== route.evStation?.id)]
+    : baseMarkers;
 
   const routePanel = route ? (
     <div className="mt-3 rounded-lg border border-border bg-secondary/60 p-3">
@@ -543,7 +956,11 @@ function Index() {
           center={center}
           main={details}
           markers={markers}
-          onMarkerClick={(p) => select(p)}
+          canSearch={Boolean(session) ? canSearch : true}
+          onBlockedMapClick={() => {
+            requireSearchAccess();
+          }}
+          onMarkerClick={select}
           onPoiSelect={selectById}
           routePolyline={route?.polyline ?? null}
           threeD={Boolean(details)}
@@ -560,14 +977,18 @@ function Index() {
         {fullMap ? "Show details" : "Full map"}
       </button>
 
-      <header className={`relative z-10 px-4 pt-4 ${fullMap ? "hidden" : ""}`}>
-        <div className="mx-auto w-full max-w-2xl">
+      <header className={`pointer-events-none relative z-10 px-4 pt-4 ${fullMap ? "hidden" : ""}`}>
+        <div ref={searchContainerRef} className="mx-auto w-full max-w-2xl">
           <h1 className="mb-2 px-1 text-sm font-semibold tracking-wide text-foreground drop-shadow">
             Namma Spot · Bengaluru & around
           </h1>
-          <div className="flex items-center gap-2"><form
+          <div className="pointer-events-auto flex items-center gap-2"><form
             onSubmit={(e) => {
               e.preventDefault();
+              if (session && !canSearch) {
+                requireSearchAccess();
+                return;
+              }
               runSearch(query);
             }}
             className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-4 shadow-[var(--shadow-card)]"
@@ -576,7 +997,7 @@ function Index() {
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search a place in Bengaluru…"
+              placeholder="Search a place or nearby charging station…"
               className="h-9 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
               aria-label="Search a place"
             />
@@ -586,7 +1007,7 @@ function Index() {
           </form><AccountMenu signedIn={Boolean(session)} isAdmin={isAdmin} hasKey={Boolean(userKey)} /></div>
 
           {routePlaces.length > 0 ? (
-            <div className="mt-2 rounded-2xl border border-border bg-card/95 p-2.5 shadow-[var(--shadow-card)] backdrop-blur">
+            <div className="pointer-events-auto mt-2 rounded-2xl border border-border bg-card/95 p-2.5 shadow-[var(--shadow-card)] backdrop-blur">
               <div className="flex items-center justify-between gap-2">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <ListOrdered className="size-3.5 text-primary" /> Full route · {routePlaces.length}{" "}
@@ -603,7 +1024,10 @@ function Index() {
                   <Button
                     size="sm"
                     className="h-7 rounded-full px-3 text-xs"
-                    onClick={() => fullRouteMutation.mutate(routePlaces)}
+                    onClick={() => {
+                      closeSearchResults();
+                      fullRouteMutation.mutate(routePlaces);
+                    }}
                     disabled={fullRouteMutation.isPending}
                   >
                     {fullRouteMutation.isPending ? (
@@ -612,6 +1036,19 @@ function Index() {
                       <RouteIcon className="size-3.5" />
                     )}
                     Plan route
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 rounded-full px-3 text-xs"
+                    onClick={() => {
+                      const destination = routePlaces[routePlaces.length - 1];
+                      const waypoints = routePlaces.slice(0, -1);
+                      openGoogleMapsDirections(destination, waypoints);
+                    }}
+                  >
+                    <Play className="size-3.5" />
+                    Start
                   </Button>
                 </div>
               </div>
@@ -639,8 +1076,30 @@ function Index() {
             </div>
           ) : null}
 
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="pointer-events-auto mt-2 flex flex-wrap gap-1.5">
             <FavoritesSheet onOpenPlace={selectById} version={favVersion} />
+            <button
+              type="button"
+              onClick={() => {
+                if (session && !canSearch) {
+                  requireSearchAccess();
+                  return;
+                }
+                const next = !nearMeMode;
+                setNearMeMode(next);
+                if (next && query.trim()) {
+                  runSearch(query, rangeKm, true);
+                }
+              }}
+              aria-pressed={nearMeMode}
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs backdrop-blur transition ${
+                nearMeMode
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card/90 text-muted-foreground hover:border-primary/50 hover:text-foreground"
+              }`}
+            >
+              <LocateFixed className="size-3.5" /> Near me
+            </button>
             <div
               role="group"
               aria-label="Search range"
@@ -666,7 +1125,10 @@ function Index() {
             {QUICK.map((q) => (
               <button
                 key={q}
-                onClick={() => runSearch(q)}
+                onClick={() => {
+                  setNearMeMode(false);
+                  runSearch(q, rangeKm, false);
+                }}
                 className="rounded-full border border-border bg-card/90 px-3 py-1 text-xs text-muted-foreground backdrop-blur transition hover:border-primary/50 hover:text-foreground"
               >
                 {q}
@@ -675,43 +1137,63 @@ function Index() {
           </div>
 
           {error ? (
-            <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-card/95 px-3 py-1.5 text-xs text-destructive">
+            <p className="pointer-events-auto mt-2 inline-flex items-center gap-1.5 rounded-md bg-card/95 px-3 py-1.5 text-xs text-destructive">
               <AlertTriangle className="size-3.5" /> {error}
             </p>
           ) : null}
 
-          {results.length > 0 ? (
-            <ul className="mt-2 max-h-72 overflow-y-auto rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]">
-              {results.map((r) => (
-                <li key={r.id}>
-                  <button
-                    onClick={() => select(r)}
-                    className="flex w-full items-start gap-3 border-b border-border/60 px-4 py-3 text-left last:border-0 hover:bg-secondary"
+          {showResults && results.length > 0 ? (
+            <div className="pointer-events-auto mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]">
+              <div className="flex items-center justify-between border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
+                <span>
+                  {results.length} {results.length === 1 ? "result" : "results"}
+                </span>
+                <button
+                  type="button"
+                  onClick={closeSearchResults}
+                  aria-label="Close search results"
+                  className="rounded-full p-1 transition hover:bg-secondary hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+              <ul className="max-h-80 overflow-y-auto">
+                {results.map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex items-center gap-2 border-b border-border/60 px-4 py-3 last:border-0 hover:bg-secondary"
                   >
-                    <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">{r.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {r.address}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeSearchResults();
+                        select(r);
+                      }}
+                      className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                    >
+                      <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{r.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {r.address}
+                        </span>
                       </span>
-                    </span>
-                    <span className="ml-auto flex shrink-0 items-center gap-2">
+                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {resultDistances[r.id] != null ? (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {resultDistances[r.id]} km
+                        </Badge>
+                      ) : null}
                       <Stars rating={r.rating} />
-                      <span
-                        role="button"
-                        tabIndex={0}
+                      <button
+                        type="button"
                         aria-label={`Add ${r.name} to full route`}
                         title="Add to full route"
                         onClick={(e) => {
+                          e.preventDefault();
                           e.stopPropagation();
                           addToRoute(r);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            addToRoute(r);
-                          }
                         }}
                         className={`rounded-full border p-1.5 transition ${
                           routePlaces.some((x) => x.id === r.id)
@@ -720,12 +1202,12 @@ function Index() {
                         }`}
                       >
                         <Plus className="size-3.5" />
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </div>
       </header>
@@ -751,7 +1233,24 @@ function Index() {
         </div>
         <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-4 pb-8">
 
-          {depth > 0 ? <Button size="sm" variant="ghost" className="mb-2" onClick={() => window.history.back()}><ArrowLeft className="size-4" />Back</Button> : null}
+          {depth > 0 || details || route ? (
+            <div className="mb-2 flex items-center justify-between gap-2">
+              {depth > 0 ? (
+                <Button size="sm" variant="ghost" onClick={() => window.history.back()}>
+                  <ArrowLeft className="size-4" />
+                  Back
+                </Button>
+              ) : (
+                <span />
+              )}
+              {details || route ? (
+                <Button size="sm" variant="ghost" onClick={clearSelection} aria-label="Close details">
+                  <X className="size-4" />
+                  Close
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {selectMutation.isPending || selectByIdMutation.isPending ? (
             <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
@@ -849,12 +1348,15 @@ function Index() {
               <PlacePhotos key={details.id} details={details} />
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => { setNearby([]); selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current }); }} disabled={selectMutation.isPending}><RefreshCw className="size-4" />Refresh details</Button>
+                <Button size="sm" variant="outline" onClick={() => { if (!requireSearchAccess(details.id)) return; setNearby([]); selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current }); }} disabled={selectMutation.isPending}><RefreshCw className="size-4" />Refresh details</Button>
                 <Button
                   size="sm"
                   variant="secondary"
                   className="gap-1.5"
-                  onClick={() => routeMutation.mutate({ lat: details.lat, lng: details.lng })}
+                  onClick={() => {
+                    closeSearchResults();
+                    routeMutation.mutate({ lat: details.lat, lng: details.lng });
+                  }}
                   disabled={routeMutation.isPending || evRouteMutation.isPending || planRouteMutation.isPending}
                 >
                   {routeMutation.isPending ? (
@@ -866,10 +1368,27 @@ function Index() {
                 </Button>
                 <Button
                   size="sm"
+                  variant="default"
+                  className="gap-1.5"
+                  onClick={() =>
+                    openGoogleMapsDirections(
+                      { lat: details.lat, lng: details.lng },
+                      routeWaypoints,
+                    )
+                  }
+                >
+                  <Play className="size-4" />
+                  Start
+                </Button>
+                <Button
+                  size="sm"
                   variant={route?.evStation ? "default" : "outline"}
                   className="gap-1.5"
                   aria-pressed={Boolean(route?.evStation)}
-                  onClick={() => evRouteMutation.mutate(details)}
+                  onClick={() => {
+                    closeSearchResults();
+                    evRouteMutation.mutate(details);
+                  }}
                   disabled={evRouteMutation.isPending || routeMutation.isPending || planRouteMutation.isPending || selectMutation.isPending}
                 >
                   {evRouteMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
@@ -880,7 +1399,10 @@ function Index() {
                   variant={planRouteOn ? "default" : "outline"}
                   className="gap-1.5"
                   aria-pressed={planRouteOn}
-                  onClick={() => planRouteMutation.mutate(details)}
+                  onClick={() => {
+                    closeSearchResults();
+                    planRouteMutation.mutate(details);
+                  }}
                   disabled={planRouteMutation.isPending || evRouteMutation.isPending || routeMutation.isPending}
                 >
                   {planRouteMutation.isPending ? (
@@ -931,9 +1453,6 @@ function Index() {
 
               <PromoStrip placeName={details.name} />
 
-
-
-
               {nearby.map((group) => {
                 const Icon = GROUP_ICON[group.key] ?? MapPin;
                 if (!group.places.length && !group.error && group.key !== "streetfood") return null;
@@ -943,7 +1462,7 @@ function Index() {
                       <Icon className="size-4 text-primary" />
                       {group.label}
                       <span className="text-xs font-normal text-muted-foreground">
-                        · {group.places.length} nearby
+                        · {group.places.length} within {rangeKm} km
                       </span>
                     </h3>
                     {group.error ? <p role="alert" className="text-xs text-destructive">{group.error}</p> : !group.places.length ? <p className="text-xs text-muted-foreground">No street food results found near this place.</p> : null}

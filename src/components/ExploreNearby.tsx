@@ -7,11 +7,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { explorationCandidates, distanceKm, type RecommendationResult } from "@/lib/exploration";
 import type { PlaceDetails, NearbyGroup } from "@/lib/places.functions";
 import { explorationSignal } from "@/lib/access-session";
+import { useSearchAccess } from "@/components/SubscriptionGate";
 
 export function ExploreNearby({ details, nearby, rangeKm, session, isAdmin, onSelect }: {
   details: PlaceDetails; nearby: NearbyGroup[]; rangeKm: number; session: Session | null;
   isAdmin: boolean; onSelect: (id: string) => void;
 }) {
+  const { canSearch, openPremiumSearchPopup } = useSearchAccess();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<RecommendationResult | null>(null);
@@ -30,6 +32,10 @@ export function ExploreNearby({ details, nearby, rangeKm, session, isAdmin, onSe
 
   const recommend = async (resume = false) => {
     if (!session || busy || prompt.trim().length < 3) return;
+    if (!canSearch) {
+      openPremiumSearchPopup();
+      return;
+    }
     const active = new AbortController();
     controller.current = active;
     setBusy(true); setError(null); setResult(null); setReasoning(""); setStopped(false);
