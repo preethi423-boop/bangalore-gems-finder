@@ -3,6 +3,17 @@ import type { PlaceLite, PlaceDetails, NearbyGroup } from "./places.functions";
 import { explorationSignal } from "./access-session";
 import { photoResource, readPlacePhotos } from "./place-photos";
 import { selectEVStation } from "./ev-route";
+import {
+  buildCumulativeDistances,
+  decodePolyline,
+  getEVCheckpointDistancesKm,
+  getTourSamplePoints,
+  mergeTourStops,
+  pointAtDistance,
+  rankAndSelectTopPlaces,
+  selectEVStationForCheckpoint,
+  type TourStop,
+} from "./tour-route";
 
 const PLACES = "https://places.googleapis.com/v1";
 const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
@@ -156,6 +167,7 @@ export async function getNearbyWithKey(
 
 export type RouteResult = {
   evStation?: PlaceLite;
+  distanceMeters?: number;
   distanceText: string;
   durationText: string;
   fareEstimates: Array<{
@@ -165,12 +177,150 @@ export type RouteResult = {
   polyline: string;
 };
 
+export type TourPlanResult = RouteResult & {
+  tourStops: TourStop[];
+  topPlaces: PlaceLite[];
+  evStations: PlaceLite[];
+  evIntervalKm: number;
+};
+
 export async function computeEVRouteWithKey(key: string, origin: { lat: number; lng: number }, destination: PlaceLite, stations: PlaceLite[], rangeKm: number): Promise<RouteResult> {
   explorationSignal();
   const station = selectEVStation(origin, destination, stations, rangeKm);
   if (!station) throw new Error("no-ev-station");
   const route = await computeRouteWithKey(key, origin, destination, "DRIVE", [station]);
   return { ...route, evStation: station };
+}
+
+async function searchPlacesNearPointWithKey(
+  key: string,
+  query: string,
+  center: { lat: number; lng: number },
+  radiusMeters: number,
+  maxResultCount = 10,
+): Promise<PlaceLite[]> {
+  const json = await call(`${PLACES}/places:searchText`, key, LITE_MASK, {
+    textQuery: query,
+    maxResultCount,
+    regionCode: "IN",
+    locationBias: {
+      circle: {
+        center: { latitude: center.lat, longitude: center.lng },
+        radius: Math.min(50000, Math.max(1000, Math.round(radiusMeters))),
+      },
+    },
+  });
+  return (json.places ?? []).map(toLite);
+}
+
+/**
+ * Plans a full tour route from `origin` to `destination` that includes:
+ * - Top 5 places to visit along the route path
+ * - An EV charging station for every `evIntervalKm` (default 100 km) along the path
+ */
+export async function computeTourRouteWithKey(
+  key: string,
+  origin: { lat: number; lng: number },
+  destination: PlaceLite,
+  options?: { topPlaceCount?: number; evIntervalKm?: number },
+): Promise<TourPlanResult> {
+  explorationSignal();
+  const topPlaceCount = options?.topPlaceCount ?? 5;
+  const evIntervalKm = options?.evIntervalKm ?? 100;
+
+  // 1. Compute direct base route to get the encoded path and total road distance.
+  const baseRoute = await computeRouteWithKey(key, origin, destination, "DRIVE");
+  const decoded = decodePolyline(baseRoute.polyline);
+  const path = decoded.length >= 2 ? decoded : [origin, { lat: destination.lat, lng: destination.lng }];
+  const cumMeters = buildCumulativeDistances(path);
+  const pathTotalMeters = cumMeters[cumMeters.length - 1] ?? 0;
+  const routeDistanceMeters = baseRoute.distanceMeters ?? pathTotalMeters;
+
+  // 2. Determine corridor sample points for Top 5 places & 100 km EV checkpoints.
+  const samplePoints = getTourSamplePoints(path, cumMeters, topPlaceCount);
+  const placeRadius = Math.min(20000, Math.max(5000, Math.round(routeDistanceMeters * 0.12)));
+  const checkpointDistancesKm = getEVCheckpointDistancesKm(routeDistanceMeters, evIntervalKm);
+  const scaleRatio = routeDistanceMeters > 0 ? pathTotalMeters / routeDistanceMeters : 1;
+
+  // 3. Query Places API in parallel for attractions along the corridor and EV stations at each 100 km mark.
+  const [placeBatches, evBatches] = await Promise.all([
+    Promise.all(
+      samplePoints.map((pt) =>
+        searchPlacesNearPointWithKey(
+          key,
+          "tourist attraction landmark viewpoint must visit",
+          pt,
+          placeRadius,
+          8,
+        ).catch(() => [] as PlaceLite[]),
+      ),
+    ),
+    Promise.all(
+      checkpointDistancesKm.map(async (km) => {
+        const targetMeters = km * 1000 * scaleRatio;
+        const coord = pointAtDistance(path, cumMeters, targetMeters);
+        let stations = await searchPlacesNearPointWithKey(
+          key,
+          "electric car charging station",
+          coord,
+          15000,
+          8,
+        ).catch(() => [] as PlaceLite[]);
+        if (!stations.length) {
+          stations = await searchPlacesNearPointWithKey(
+            key,
+            "electric car charging station",
+            coord,
+            35000,
+            8,
+          ).catch(() => [] as PlaceLite[]);
+        }
+        return { km, coord, stations };
+      }),
+    ),
+  ]);
+
+  // 4. Select Top 5 places along the path and one EV charging station per 100 km interval.
+  const allCandidatePlaces = placeBatches.flat();
+  const topPlaceStops = rankAndSelectTopPlaces(
+    allCandidatePlaces,
+    destination.id,
+    path,
+    cumMeters,
+    topPlaceCount,
+  );
+
+  const usedEVIds = new Set<string>([destination.id]);
+  const evStops: TourStop[] = [];
+  for (const { km, coord, stations } of evBatches) {
+    const selected = selectEVStationForCheckpoint(coord, km, stations, usedEVIds);
+    if (selected) {
+      usedEVIds.add(selected.place.id);
+      evStops.push(selected);
+    }
+  }
+
+  const orderedStops = mergeTourStops(topPlaceStops, evStops, 25);
+
+  // 5. Recompute final route through all ordered tour stops (Top 5 places + every-100km EV chargers).
+  const finalRoute =
+    orderedStops.length > 0
+      ? await computeRouteWithKey(
+          key,
+          origin,
+          destination,
+          "DRIVE",
+          orderedStops.map((s) => ({ lat: s.place.lat, lng: s.place.lng })),
+        )
+      : baseRoute;
+
+  return {
+    ...finalRoute,
+    tourStops: orderedStops,
+    topPlaces: orderedStops.filter((s) => s.kind === "place").map((s) => s.place),
+    evStations: orderedStops.filter((s) => s.kind === "ev").map((s) => s.place),
+    evIntervalKm,
+  };
 }
 
 function estimateFareRange(
@@ -225,6 +375,7 @@ export async function computeRouteWithKey(
   const meters = route.distanceMeters ?? 0;
   const seconds = Number(String(route.duration ?? "0s").replace("s", ""));
   return {
+    distanceMeters: meters,
     distanceText: meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`,
     durationText:
       seconds >= 3600
