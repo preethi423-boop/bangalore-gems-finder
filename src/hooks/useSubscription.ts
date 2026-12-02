@@ -1,9 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useState } from "react";
-import { hasSubscriptionAccess } from "@/lib/subscription";
+import {
+  getSignupTrialEndsAt,
+  hasActivePaidSubscription,
+  hasSubscriptionAccess,
+} from "@/lib/subscription";
 
-export function useSubscription(userId?: string) {
+export function useSubscription(userId?: string, userCreatedAt?: string | null) {
   const [now, setNow] = useState(0);
   const query = useQuery({
     queryKey: ["subscription-access", userId ?? "public"],
@@ -23,9 +27,36 @@ export function useSubscription(userId?: string) {
       return { settings, access, admin: admin === true, allowed: allowed === true };
     },
   });
-  const deadline = query.data?.settings?.paid_mode && !query.data.admin
-    ? Math.max(0, ...[query.data.access?.trial_ends_at, query.data.access?.subscription_ends_at].map(value => value ? Date.parse(value) || 0 : 0))
-    : Infinity;
+
+  const currentNow = now || Date.now();
+  const paidMode = query.data?.settings?.paid_mode === true;
+  const isAdmin = query.data?.admin === true;
+  const isPaidUser = hasActivePaidSubscription(query.data?.access?.subscription_ends_at, currentNow);
+  const bypassTrial = isAdmin || isPaidUser;
+  const trialDurationDays = query.data?.settings?.trial_duration_days ?? 2;
+
+  const signupTrialEndsAt = !bypassTrial
+    ? getSignupTrialEndsAt(userCreatedAt, trialDurationDays)
+    : null;
+  const storedTrialEndsAt =
+    !bypassTrial && query.data?.access?.trial_ends_at
+      ? Date.parse(query.data.access.trial_ends_at) || null
+      : null;
+  const trialEndsAtMs = !bypassTrial ? (signupTrialEndsAt ?? storedTrialEndsAt) : null;
+
+  const isFreeTrialActive = Boolean(
+    paidMode && userId && !bypassTrial && trialEndsAtMs !== null && trialEndsAtMs > currentNow,
+  );
+  const isFreeTrialExpired = Boolean(
+    paidMode && userId && !bypassTrial && trialEndsAtMs !== null && trialEndsAtMs <= currentNow,
+  );
+
+  const deadline = !paidMode || isAdmin
+    ? Infinity
+    : isPaidUser
+      ? Date.parse(query.data!.access!.subscription_ends_at!)
+      : (trialEndsAtMs ?? 0);
+
   useEffect(() => {
     const tick = () => setNow(Date.now());
     tick();
@@ -33,19 +64,44 @@ export function useSubscription(userId?: string) {
     const timer = Number.isFinite(delay) ? window.setTimeout(tick, Math.min(delay, 2147483647)) : undefined;
     window.addEventListener("focus", tick);
     document.addEventListener("visibilitychange", tick);
-    return () => { clearTimeout(timer); window.removeEventListener("focus", tick); document.removeEventListener("visibilitychange", tick); };
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [deadline]);
-  const paidMode = query.data?.settings?.paid_mode === true;
+
   const hasAccess = hasSubscriptionAccess(
     {
-       paidMode,
-       admin: query.data?.admin ?? false,
-       trialEndsAt: query.data?.access?.trial_ends_at,
-       subscriptionEndsAt: query.data?.access?.subscription_ends_at,
-     },
-     now || Date.now(),
-    );
-   const allowed = !paidMode || (query.data?.allowed === true && hasAccess);
-  return { ...query, data: query.data ? { ...query.data, allowed, deadline } : undefined };
-} 
+      paidMode,
+      admin: isAdmin,
+      trialEndsAt: query.data?.access?.trial_ends_at,
+      subscriptionEndsAt: query.data?.access?.subscription_ends_at,
+      signupTrialEndsAt,
+    },
+    currentNow,
+  );
 
+  const allowed =
+    !paidMode ||
+    isAdmin ||
+    isPaidUser ||
+    isFreeTrialActive ||
+    (query.data?.allowed === true && hasAccess);
+
+  return {
+    ...query,
+    data: query.data
+      ? {
+          ...query.data,
+          allowed,
+          deadline,
+          isPaidUser,
+          bypassTrial,
+          trialEndsAtMs,
+          isFreeTrialActive,
+          isFreeTrialExpired,
+        }
+      : undefined,
+  };
+}
