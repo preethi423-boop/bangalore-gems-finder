@@ -157,6 +157,8 @@ export type Database = {
       }
       subscription_access: {
         Row: {
+          first_login_at: string | null
+          last_login_at: string | null
           subscription_ends_at: string | null
           trial_ends_at: string
           trial_started_at: string
@@ -164,6 +166,8 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          first_login_at?: string | null
+          last_login_at?: string | null
           subscription_ends_at?: string | null
           trial_ends_at: string
           trial_started_at: string
@@ -171,6 +175,8 @@ export type Database = {
           user_id: string
         }
         Update: {
+          first_login_at?: string | null
+          last_login_at?: string | null
           subscription_ends_at?: string | null
           trial_ends_at?: string
           trial_started_at?: string
