@@ -55,7 +55,7 @@ function loadMaps(): Promise<void> {
   return loaderPromise;
 }
 
-export type MapMarker = PlaceLite & { kind?: string };
+export type MapMarker = PlaceLite & { kind?: string; markerLabel?: string };
 
 export const MARKER_STYLE: Record<string, { color: string; glyph: string; label: string }> = {
   main: { color: "#c2410c", glyph: "", label: "Selected place" },
@@ -66,6 +66,7 @@ export const MARKER_STYLE: Record<string, { color: string; glyph: string; label:
   cafes: { color: "#b45309", glyph: "", label: "Cafes & eats" },
   evcar: { color: "#16a34a", glyph: "⚡", label: "Car charging" },
   evbike: { color: "#84cc16", glyph: "⚡", label: "Bike charging" },
+  tourstop: { color: "#0284c7", glyph: "★", label: "Tour stop (Top 5)" },
 };
 
 type Props = {
@@ -226,17 +227,18 @@ export function MapView({
     all.forEach((p) => {
       const style = MARKER_STYLE[p.kind ?? ""] ?? { color: "#0f766e", glyph: "" };
       const isMain = p.kind === "main";
+      const labelText = p.markerLabel ?? style.glyph;
       const marker = new window.google.maps.Marker({
         position: { lat: p.lat, lng: p.lng },
         map: map.current,
         title: p.name,
-        zIndex: isMain ? 999 : p.kind?.startsWith("ev") ? 500 : 1,
-        label: style.glyph
-          ? { text: style.glyph, color: "#ffffff", fontSize: "11px", fontWeight: "700" }
+        zIndex: isMain ? 999 : p.kind === "tourstop" ? 600 : p.kind?.startsWith("ev") ? 500 : 1,
+        label: labelText
+          ? { text: labelText, color: "#ffffff", fontSize: "11px", fontWeight: "700" }
           : undefined,
         icon: {
           path: window.google.maps.SymbolPath.CIRCLE,
-          scale: isMain ? 11 : style.glyph ? 9 : 6,
+          scale: isMain ? 11 : labelText ? 9 : 6,
           fillColor: style.color,
           fillOpacity: 1,
           strokeColor: "#ffffff",
