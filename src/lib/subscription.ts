@@ -1,12 +1,48 @@
-export type AccessInput = { paidMode: boolean; admin: boolean; trialEndsAt?: string | null; subscriptionEndsAt?: string | null };
+export type AccessInput = {
+  paidMode: boolean;
+  admin: boolean;
+  trialEndsAt?: string | null;
+  subscriptionEndsAt?: string | null;
+  signupTrialEndsAt?: number | null;
+};
 
 export function showAdminNavigation(signedIn: boolean, isAdmin: boolean) {
   return signedIn && isAdmin;
 }
 
+export function hasActivePaidSubscription(subscriptionEndsAt?: string | null, now = Date.now()) {
+  if (!subscriptionEndsAt) return false;
+  const parsed = Date.parse(subscriptionEndsAt);
+  return Number.isFinite(parsed) && parsed > now;
+}
+
+export function getSignupTrialEndsAt(userCreatedAt?: string | null, trialDurationDays = 2): number | null {
+  if (!userCreatedAt) return null;
+  const createdMs = Date.parse(userCreatedAt);
+  if (!Number.isFinite(createdMs)) return null;
+  const safeDays = Number.isFinite(trialDurationDays) && trialDurationDays > 0 ? trialDurationDays : 2;
+  return createdMs + safeDays * 24 * 60 * 60 * 1000;
+}
+
+export function formatTrialCountdown(remainingMs: number): string {
+  const clamped = Math.max(0, Math.floor(remainingMs / 1000));
+  const days = Math.floor(clamped / 86400);
+  const hours = Math.floor((clamped % 86400) / 3600);
+  const minutes = Math.floor((clamped % 3600) / 60);
+  const seconds = clamped % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (days > 0) return `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
+  if (hours > 0) return `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
+  return `${pad(minutes)}m ${pad(seconds)}s`;
+}
+
 export function hasSubscriptionAccess(input: AccessInput, now = Date.now()) {
   if (!input.paidMode || input.admin) return true;
-  return [input.trialEndsAt, input.subscriptionEndsAt].some(value => Boolean(value) && Date.parse(value ?? "") > now);
+  if (hasActivePaidSubscription(input.subscriptionEndsAt, now)) return true;
+  if (typeof input.signupTrialEndsAt === "number" && Number.isFinite(input.signupTrialEndsAt) && input.signupTrialEndsAt > now) {
+    return true;
+  }
+  return Boolean(input.trialEndsAt) && Date.parse(input.trialEndsAt ?? "") > now;
 }
 
 export function validSubscriptionSettings(trialDays: number, monthly: number | null, yearly: number | null, paid: boolean) {
