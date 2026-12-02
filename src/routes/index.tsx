@@ -46,7 +46,7 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { FavoritesSheet } from "@/components/FavoritesSheet";
 import { PromoStrip } from "@/components/PromoStrip";
 import { ExploreNearby } from "@/components/ExploreNearby";
-import { SubscriptionGate } from "@/components/SubscriptionGate";
+import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -296,6 +296,12 @@ function PlaceCard({ p, onClick }: { p: PlaceLite; onClick: () => void }) {
 function Index() {
   const navigate = useNavigate();
   const { session, isAdmin, loading: authLoading } = useAuth();
+  const {
+    canSearch,
+    isFreeTrialExpired,
+    deviceMismatch,
+    openPremiumSearchPopup,
+  } = useSearchAccess();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceLite[]>([]);
   const [showResults, setShowResults] = useState(false);
@@ -365,6 +371,7 @@ function Index() {
       range: number;
       forceNearMe: boolean;
     }) => {
+      explorationSignal();
       const explicitNearMe = EXPLICIT_NEAR_ME_RE.test(q);
       const useNearby = forceNearMe || explicitNearMe;
       const browserKey =
@@ -736,13 +743,41 @@ function Index() {
     [closeSearchResults],
   );
 
+  useEffect(() => {
+    if (isFreeTrialExpired) {
+      closeSearchResults();
+    }
+  }, [isFreeTrialExpired, closeSearchResults]);
+
+  const requireSearchAccess = useCallback(
+    (placeId?: string) => {
+      if (!session) {
+        void navigate({
+          to: "/auth",
+          search: placeId ? { returnTo: "/", place: placeId } : { returnTo: "/" },
+        });
+        return false;
+      }
+      if (!canSearch) {
+        if (deviceMismatch) {
+          setError(
+            "Location and place search is disabled on this device. Use your registered payment device.",
+          );
+        } else {
+          setError("Your free search period has ended. Subscribe for premium search to continue.");
+          openPremiumSearchPopup();
+        }
+        return false;
+      }
+      return true;
+    },
+    [session, canSearch, deviceMismatch, openPremiumSearchPopup, navigate],
+  );
+
   const runSearch = (q: string, overrideRange?: number, overrideNearMe?: boolean) => {
     const value = q.trim();
     if (!value) return;
-    if (!session) {
-      void navigate({ to: "/auth", search: { returnTo: "/" } });
-      return;
-    }
+    if (!requireSearchAccess()) return;
     setQuery(value);
     setShowResults(false);
     setResults([]);
@@ -767,10 +802,7 @@ function Index() {
 
   const select = useCallback(
     (p: PlaceLite) => {
-      if (!session) {
-        void navigate({ to: "/auth", search: { returnTo: "/", place: p.id } });
-        return;
-      }
+      if (!requireSearchAccess(p.id)) return;
       pushPlace(p.id);
       setNearMeMode(false);
       closeSearchResults();
@@ -786,15 +818,12 @@ function Index() {
       setFullMap(false);
       selectMutation.mutate({ place: p, range: rangeKm, version: ++requestVersion.current });
     },
-    [session, navigate, selectMutation, rangeKm, closeSearchResults],
+    [requireSearchAccess, selectMutation, rangeKm, closeSearchResults],
   );
 
   const selectById = useCallback(
     (placeId: string) => {
-      if (!session) {
-        void navigate({ to: "/auth", search: { returnTo: "/", place: placeId } });
-        return;
-      }
+      if (!requireSearchAccess(placeId)) return;
       pushPlace(placeId);
       setNearMeMode(false);
       closeSearchResults();
@@ -808,7 +837,7 @@ function Index() {
       setFullMap(false);
       selectByIdMutation.mutate({ placeId, range: rangeKm, version: ++requestVersion.current });
     },
-    [session, navigate, selectByIdMutation, rangeKm, closeSearchResults],
+    [requireSearchAccess, selectByIdMutation, rangeKm, closeSearchResults],
   );
 
   // Open a shared link like /?place=<id> straight into that place's details.
@@ -822,6 +851,10 @@ function Index() {
   }, [authLoading, selectById]);
 
   const changeRange = (km: number) => {
+    if (session && !canSearch) {
+      requireSearchAccess();
+      return;
+    }
     setRangeKm(km);
     const activePlace = details ?? lastPlace;
     if (activePlace) {
@@ -942,6 +975,10 @@ function Index() {
           <div className="pointer-events-auto flex items-center gap-2"><form
             onSubmit={(e) => {
               e.preventDefault();
+              if (session && !canSearch) {
+                requireSearchAccess();
+                return;
+              }
               runSearch(query);
             }}
             className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-4 shadow-[var(--shadow-card)]"
@@ -1034,6 +1071,10 @@ function Index() {
             <button
               type="button"
               onClick={() => {
+                if (session && !canSearch) {
+                  requireSearchAccess();
+                  return;
+                }
                 const next = !nearMeMode;
                 setNearMeMode(next);
                 if (next && query.trim()) {
@@ -1297,7 +1338,7 @@ function Index() {
               <PlacePhotos key={details.id} details={details} />
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => { setNearby([]); selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current }); }} disabled={selectMutation.isPending}><RefreshCw className="size-4" />Refresh details</Button>
+                <Button size="sm" variant="outline" onClick={() => { if (!requireSearchAccess(details.id)) return; setNearby([]); selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current }); }} disabled={selectMutation.isPending}><RefreshCw className="size-4" />Refresh details</Button>
                 <Button
                   size="sm"
                   variant="secondary"
