@@ -1,8 +1,12 @@
 -- Migration 0011: First-time login date tracking & free-user search expiration lock
+-- Anchors each free user's trial window to their first website login date (first_login_at)
+-- and blocks search access once they cross subscription_settings.trial_duration_days.
+
 ALTER TABLE public.subscription_access
   ADD COLUMN IF NOT EXISTS first_login_at timestamptz,
   ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
 
+-- Backfill existing subscription_access rows using the earliest known timestamp
 UPDATE public.subscription_access sa
 SET
   first_login_at = COALESCE(sa.first_login_at, u.created_at, now()),
@@ -11,6 +15,7 @@ FROM auth.users u
 WHERE u.id = sa.user_id
   AND (sa.first_login_at IS NULL OR sa.last_login_at IS NULL);
 
+-- Create subscription_access rows for any existing users who do not have one yet
 INSERT INTO public.subscription_access (user_id, first_login_at, last_login_at, trial_ends_at)
 SELECT
   u.id,
@@ -23,6 +28,8 @@ WHERE NOT EXISTS (
   SELECT 1 FROM public.subscription_access sa WHERE sa.user_id = u.id
 );
 
+-- Record a user's login: sets first_login_at ONLY on the very first login,
+-- and updates last_login_at on every returning login.
 CREATE OR REPLACE FUNCTION public.record_user_login()
 RETURNS TABLE (
   first_login_at timestamptz,
@@ -52,8 +59,18 @@ BEGIN
 
   v_days := GREATEST(COALESCE(v_days, 2), 0);
 
-  INSERT INTO public.subscription_access (user_id, first_login_at, last_login_at, trial_ends_at)
-  VALUES (v_uid, now(), now(), now() + make_interval(days => v_days))
+  INSERT INTO public.subscription_access (
+    user_id,
+    first_login_at,
+    last_login_at,
+    trial_ends_at
+  )
+  VALUES (
+    v_uid,
+    now(),
+    now(),
+    now() + make_interval(days => v_days)
+  )
   ON CONFLICT (user_id) DO UPDATE
   SET
     first_login_at = COALESCE(public.subscription_access.first_login_at, now()),
@@ -65,13 +82,20 @@ BEGIN
   INTO v_first, v_last;
 
   RETURN QUERY
-  SELECT v_first, v_last, v_days, v_first + make_interval(days => v_days);
+  SELECT
+    v_first,
+    v_last,
+    v_days,
+    v_first + make_interval(days => v_days);
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.record_user_login() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.record_user_login() TO authenticated;
 
+-- Update can_use_subscription_app() so free users are evaluated strictly against
+-- first_login_at + subscription_settings.trial_duration_days.
+-- Admins and active paid subscribers always bypass the free-trial limit.
 CREATE OR REPLACE FUNCTION public.can_use_subscription_app()
 RETURNS boolean
 LANGUAGE plpgsql
@@ -90,6 +114,7 @@ BEGIN
     RETURN false;
   END IF;
 
+  -- Admins always have unrestricted access
   IF public.has_role(v_uid, 'admin') THEN
     RETURN true;
   END IF;
@@ -108,12 +133,16 @@ BEGIN
   WHERE sa.user_id = v_uid
   LIMIT 1;
 
+  -- Active paid subscribers always have unrestricted access
   IF v_sub_ends IS NOT NULL AND v_sub_ends > now() THEN
     RETURN true;
   END IF;
 
+  -- Anchor free-user countdown to first_login_at (fallback to auth.users.created_at)
   IF v_first_login IS NULL THEN
-    SELECT u.created_at INTO v_user_created FROM auth.users u WHERE u.id = v_uid;
+    SELECT u.created_at INTO v_user_created
+    FROM auth.users u
+    WHERE u.id = v_uid;
     v_anchor := COALESCE(v_user_created, now());
   ELSE
     v_anchor := v_first_login;
