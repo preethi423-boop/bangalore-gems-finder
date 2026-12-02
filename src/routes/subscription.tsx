@@ -41,6 +41,7 @@ const hasPaidSubscription = Boolean(access?.subscription_ends_at && Date.parse(a
       <div className="mt-8"><SubscriptionPayments {...(user ? { userId: user.id } : {})} monthly={settings?.monthly_price} yearly={settings?.yearly_price} /></div>
       <div className="mt-8 space-y-3">
         {free ? <Button asChild><Link to="/">Explore for free</Link></Button> : !user ? <Button asChild><Link to="/auth" search={{ returnTo: "/subscription" }}>Sign in to start {settings?.trial_duration_days ?? 2}-day trial</Link></Button> : !access && !isAdmin ? <Button disabled={start.isPending} onClick={() => start.mutate()}>Start {settings?.trial_duration_days ?? 2}-day free trial</Button> : query.data?.allowed ? <Button asChild><Link to="/">Continue exploring</Link></Button> : <p className="text-sm text-muted-foreground">Your access has ended. Pay for monthly or yearly access to continue.</p>}
+       <p className="text-xs text-muted-foreground">Need help? Contact support at <a href="mailto:discover@godinexus.com" className="underline hover:text-foreground">discover@godinexus.com</a>.</p>
         <p className="text-xs text-muted-foreground">No payment is taken for the trial. Razorpay verifies payments before access is added to your account. Play Store payments are pending.</p>
         {start.isError ? <p role="alert" className="text-sm text-destructive">{start.error.message}</p> : null}
         {isAdmin ? <Button asChild variant="outline"><Link to="/admin">Manage access settings</Link></Button> : null}
