@@ -38,6 +38,7 @@ import {
   ListOrdered,
   LocateFixed,
   Play,
+  Compass,
 } from "lucide-react";
 import { MapView, type MapMarker } from "@/components/MapView";
 import { SharePlaceCard } from "@/components/SharePlaceCard";
@@ -65,12 +66,15 @@ import {
   getNearbyWithKey,
   computeRouteWithKey,
   computeEVRouteWithKey,
+  computeTourRouteWithKey,
   type RouteResult,
+  type TourPlanResult,
 } from "@/lib/places-direct";
 import {
   searchPlaces,
   getPlaceDetails,
   getNearby,
+  getDefaultMapsKey,
   type PlaceLite,
   type PlaceDetails,
   type NearbyGroup,
@@ -318,6 +322,7 @@ function Index() {
   const [routeStops, setRouteStops] = useState<string[] | null>(null);
   const [routeWaypoints, setRouteWaypoints] = useState<Array<{ lat: number; lng: number }>>([]);
   const [planRouteOn, setPlanRouteOn] = useState(false);
+  const [tourPlan, setTourPlan] = useState<TourPlanResult | null>(null);
   const [routePlaces, setRoutePlaces] = useState<PlaceLite[]>([]);
   const [rangeKm, setRangeKm] = useState(5);
   const [lastPlace, setLastPlace] = useState<PlaceLite | null>(null);
@@ -473,6 +478,7 @@ function Index() {
         setNearby([]);
         setLastPlace(null);
         setRoute(null);
+        setTourPlan(null);
         setRouteStops(null);
         setRouteWaypoints([]);
         if (origin) setCenter(origin);
@@ -585,6 +591,7 @@ function Index() {
     },
     onSuccess: (r) => {
       setRoute(r);
+      setTourPlan(null);
       setRouteStops(null);
       setRouteWaypoints([]);
       setPlanRouteOn(false);
@@ -620,6 +627,7 @@ function Index() {
     },
     onSuccess: ({ r, labels, stops }) => {
       setRoute(r);
+      setTourPlan(null);
       setRouteStops(labels);
       setRouteWaypoints(stops);
       setPlanRouteOn(true);
@@ -642,8 +650,45 @@ function Index() {
     onSuccess: ({ r, version, destinationName }) => {
       if (version !== requestVersion.current) return;
       setRoute(r);
+      setTourPlan(null);
       setRouteStops([`EV charging: ${r.evStation?.name}`, `Visit: ${destinationName}`]);
       setRouteWaypoints(r.evStation ? [{ lat: r.evStation.lat, lng: r.evStation.lng }] : []);
+      setPlanRouteOn(false);
+      setError(null);
+      setSheet("half");
+    },
+    onError: routeError,
+  });
+
+  const planTourMutation = useMutation({
+    mutationFn: async (dest: PlaceDetails) => {
+      explorationSignal();
+      const key = userKey || (await getDefaultMapsKey().catch(() => ""));
+      if (!key) throw new Error("no-key");
+      const version = requestVersion.current;
+      const origin = await getMyLocation();
+      const plan = await computeTourRouteWithKey(key, origin, dest, {
+        topPlaceCount: 5,
+        evIntervalKm: 100,
+      });
+      explorationSignal();
+      return { plan, version, destinationName: dest.name };
+    },
+    onSuccess: ({ plan, version, destinationName }) => {
+      if (version !== requestVersion.current) return;
+      setRoute(plan);
+      setTourPlan(plan);
+      setRouteStops([
+        ...plan.tourStops.map((stop) =>
+          stop.kind === "ev"
+            ? `EV charge (${stop.checkpointKm} km): ${stop.place.name}`
+            : `Top place #${stop.rank}: ${stop.place.name}`,
+        ),
+        `Destination: ${destinationName}`,
+      ]);
+      setRouteWaypoints(
+        plan.tourStops.map((stop) => ({ lat: stop.place.lat, lng: stop.place.lng })),
+      );
       setPlanRouteOn(false);
       setError(null);
       setSheet("half");
@@ -726,6 +771,7 @@ function Index() {
     },
     onSuccess: ({ r, labels, intermediates }) => {
       setRoute(r);
+      setTourPlan(null);
       setRouteStops(labels);
       setRouteWaypoints(intermediates);
       setPlanRouteOn(false);
@@ -883,7 +929,7 @@ function Index() {
       ++requestVersion.current; ++searchVersion.current;
       selectMutation.reset(); selectByIdMutation.reset(); searchMutation.reset(); routeMutation.reset();
       setQuery(previous.query); setResults(previous.results); setShowResults(previous.results.length > 0); setDetails(previous.details); setNearby(previous.nearby);
-      setCenter(previous.center); setRoute(previous.route); setRouteStops(null); setRouteWaypoints([]); setPlanRouteOn(false); setRangeKm(previous.rangeKm); setLastPlace(previous.lastPlace);
+      setCenter(previous.center); setRoute(previous.route); setTourPlan(null); setRouteStops(null); setRouteWaypoints([]); setPlanRouteOn(false); setRangeKm(previous.rangeKm); setLastPlace(previous.lastPlace);
       setSheet(previous.sheet); setFullMap(previous.fullMap); setDepth(previous.depth); setError(null);
     };
     window.addEventListener("popstate", restore);
@@ -898,16 +944,36 @@ function Index() {
     .flatMap((g) => g.places.map((p) => ({ ...p, kind: g.key })))
     .slice(0, 40);
   const baseMarkers = nearbyMarkers.length > 0 ? nearbyMarkers : searchMarkers;
-  const markers: MapMarker[] = route?.evStation
-    ? [{ ...route.evStation, kind: "evcar" }, ...baseMarkers.filter((p) => p.id !== route.evStation?.id)]
-    : baseMarkers;
+  const tourMarkers: MapMarker[] = tourPlan
+    ? tourPlan.tourStops.map((stop) => ({
+        ...stop.place,
+        kind: stop.kind === "ev" ? "evcar" : "tourstop",
+        markerLabel: stop.kind === "place" && stop.rank ? String(stop.rank) : undefined,
+      }))
+    : [];
+  const tourMarkerIds = new Set(tourMarkers.map((m) => m.id));
+  const markers: MapMarker[] = tourMarkers.length
+    ? [...tourMarkers, ...baseMarkers.filter((p) => !tourMarkerIds.has(p.id))]
+    : route?.evStation
+      ? [{ ...route.evStation, kind: "evcar" }, ...baseMarkers.filter((p) => p.id !== route.evStation?.id)]
+      : baseMarkers;
 
   const routePanel = route ? (
     <div className="mt-3 rounded-lg border border-border bg-secondary/60 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold">{route.evStation ? "Route with EV charging" : "Travel options"}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">From your current location</p>
+          <p className="text-sm font-semibold">
+            {tourPlan
+              ? "My Tour Plan"
+              : route.evStation
+                ? "Route with EV charging"
+                : "Travel options"}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {tourPlan
+              ? `Top ${tourPlan.topPlaces.length} places along path · ${tourPlan.evStations.length} EV ${tourPlan.evStations.length === 1 ? "station" : "stations"} (every ${tourPlan.evIntervalKm} km)`
+              : "From your current location"}
+          </p>
         </div>
         <div className="flex items-center gap-3 text-xs font-medium text-foreground">
           <span className="inline-flex items-center gap-1">
@@ -918,7 +984,50 @@ function Index() {
           </span>
         </div>
       </div>
-      {routeStops?.length ? (
+      {tourPlan ? (
+        <ol className="mt-2.5 space-y-1.5 text-xs">
+          <li className="flex items-center gap-2 text-muted-foreground">
+            <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">
+              S
+            </span>
+            <span>Start: Your current location</span>
+          </li>
+          {tourPlan.tourStops.map((stop) => (
+            <li key={`${stop.kind}-${stop.place.id}`} className="flex items-center gap-2">
+              {stop.kind === "ev" ? (
+                <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-green-600 text-[10px] font-bold text-white">
+                  ⚡
+                </span>
+              ) : (
+                <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-sky-600 text-[10px] font-bold text-white">
+                  {stop.rank}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => select(stop.place)}
+                className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:text-primary hover:underline"
+              >
+                {stop.place.name}
+              </button>
+              <span className="shrink-0 text-[11px] text-muted-foreground">
+                {stop.kind === "ev"
+                  ? `EV · ${stop.checkpointKm} km`
+                  : `${stop.distanceAlongKm} km`}
+              </span>
+              {stop.place.rating ? <Stars rating={stop.place.rating} /> : null}
+            </li>
+          ))}
+          {details ? (
+            <li className="flex items-center gap-2 font-medium text-foreground">
+              <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-orange-700 text-[10px] font-bold text-white">
+                D
+              </span>
+              <span className="truncate">Destination: {details.name}</span>
+            </li>
+          ) : null}
+        </ol>
+      ) : routeStops?.length ? (
         <ol className="mt-2 space-y-1 text-xs text-muted-foreground">
           <li className="flex items-center gap-1.5">
             <span className="inline-block size-1.5 rounded-full bg-primary" /> Start: your location
@@ -929,6 +1038,16 @@ function Index() {
             </li>
           ))}
         </ol>
+      ) : null}
+      {tourPlan && tourPlan.evStations.length === 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Route is under {tourPlan.evIntervalKm} km — no {tourPlan.evIntervalKm} km EV charging stop needed.
+        </p>
+      ) : null}
+      {tourPlan && tourPlan.evStations.length > 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          EV charging stations are added every {tourPlan.evIntervalKm} km along your route. Driving time excludes sightseeing and charging stops.
+        </p>
       ) : null}
       {route.evStation ? <p className="mt-2 text-xs text-muted-foreground">Total driving time includes the charging detour, not charging or waiting time. Confirm connector compatibility and station availability before travelling.</p> : null}
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1357,7 +1476,7 @@ function Index() {
                     closeSearchResults();
                     routeMutation.mutate({ lat: details.lat, lng: details.lng });
                   }}
-                  disabled={routeMutation.isPending || evRouteMutation.isPending || planRouteMutation.isPending}
+                  disabled={routeMutation.isPending || evRouteMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending}
                 >
                   {routeMutation.isPending ? (
                     <Loader2 className="size-4 animate-spin" />
@@ -1389,10 +1508,34 @@ function Index() {
                     closeSearchResults();
                     evRouteMutation.mutate(details);
                   }}
-                  disabled={evRouteMutation.isPending || routeMutation.isPending || planRouteMutation.isPending || selectMutation.isPending}
+                  disabled={evRouteMutation.isPending || routeMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending || selectMutation.isPending}
                 >
                   {evRouteMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
                   Find route with EV
+                </Button>
+                <Button
+                  size="sm"
+                  variant={tourPlan ? "default" : "outline"}
+                  className="gap-1.5"
+                  aria-pressed={Boolean(tourPlan)}
+                  onClick={() => {
+                    closeSearchResults();
+                    planTourMutation.mutate(details);
+                  }}
+                  disabled={
+                    planTourMutation.isPending ||
+                    planRouteMutation.isPending ||
+                    evRouteMutation.isPending ||
+                    routeMutation.isPending ||
+                    selectMutation.isPending
+                  }
+                >
+                  {planTourMutation.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Compass className="size-4" />
+                  )}
+                  Plan my tour
                 </Button>
                 <Button
                   size="sm"
@@ -1403,7 +1546,7 @@ function Index() {
                     closeSearchResults();
                     planRouteMutation.mutate(details);
                   }}
-                  disabled={planRouteMutation.isPending || evRouteMutation.isPending || routeMutation.isPending}
+                  disabled={planRouteMutation.isPending || evRouteMutation.isPending || routeMutation.isPending || planTourMutation.isPending}
                 >
                   {planRouteMutation.isPending ? (
                     <Loader2 className="size-4 animate-spin" />
