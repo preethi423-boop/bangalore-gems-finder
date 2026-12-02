@@ -4,6 +4,7 @@ export type AccessInput = {
   trialEndsAt?: string | null;
   subscriptionEndsAt?: string | null;
   signupTrialEndsAt?: number | null;
+  firstLoginTrialEndsAt?: number | null;
 };
 
 export function showAdminNavigation(signedIn: boolean, isAdmin: boolean) {
@@ -16,12 +17,16 @@ export function hasActivePaidSubscription(subscriptionEndsAt?: string | null, no
   return Number.isFinite(parsed) && parsed > now;
 }
 
-export function getSignupTrialEndsAt(userCreatedAt?: string | null, trialDurationDays = 2): number | null {
-  if (!userCreatedAt) return null;
-  const createdMs = Date.parse(userCreatedAt);
-  if (!Number.isFinite(createdMs)) return null;
+export function getFirstLoginTrialEndsAt(firstLoginAt?: string | null, trialDurationDays = 2): number | null {
+  if (!firstLoginAt) return null;
+  const loginMs = Date.parse(firstLoginAt);
+  if (!Number.isFinite(loginMs)) return null;
   const safeDays = Number.isFinite(trialDurationDays) && trialDurationDays > 0 ? trialDurationDays : 2;
-  return createdMs + safeDays * 24 * 60 * 60 * 1000;
+  return loginMs + safeDays * 24 * 60 * 60 * 1000;
+}
+
+export function getSignupTrialEndsAt(userCreatedAt?: string | null, trialDurationDays = 2): number | null {
+  return getFirstLoginTrialEndsAt(userCreatedAt, trialDurationDays);
 }
 
 export function formatTrialCountdown(remainingMs: number): string {
@@ -37,8 +42,12 @@ export function formatTrialCountdown(remainingMs: number): string {
 }
 
 export function hasSubscriptionAccess(input: AccessInput, now = Date.now()) {
-  if (!input.paidMode || input.admin) return true;
+  if (input.admin) return true;
   if (hasActivePaidSubscription(input.subscriptionEndsAt, now)) return true;
+  if (typeof input.firstLoginTrialEndsAt === "number" && Number.isFinite(input.firstLoginTrialEndsAt)) {
+    return input.firstLoginTrialEndsAt > now;
+  }
+  if (!input.paidMode) return true;
   if (typeof input.signupTrialEndsAt === "number" && Number.isFinite(input.signupTrialEndsAt) && input.signupTrialEndsAt > now) {
     return true;
   }

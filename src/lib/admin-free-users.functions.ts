@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { createClient } from "@supabase/supabase-js";
 
 export type FreeUserStatus = "active" | "expiring" | "expired";
 
@@ -22,29 +21,6 @@ export interface ListFreeUsersResult {
   users: AdminFreeUser[];
 }
 
-function getSupabaseAdmin() {
-  const url = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) {
-    throw new Error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY on server.");
-  }
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
-async function assertAdminCaller(accessToken: string): Promise<void> {
-  if (!accessToken) throw new Error("Unauthorized: missing access token.");
-  const supabaseAdmin = getSupabaseAdmin();
-  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(accessToken);
-  if (userErr || !userData?.user) throw new Error("Unauthorized: invalid session.");
-  const { data: isAdmin, error: roleErr } = await supabaseAdmin.rpc("has_role", {
-    _user_id: userData.user.id,
-    _role: "admin",
-  });
-  if (roleErr || !isAdmin) throw new Error("Forbidden: admin access required.");
-}
-
 export const listFreeUsers = createServerFn({ method: "GET" })
   .inputValidator((input: { accessToken: string }) => {
     if (!input || typeof input.accessToken !== "string" || !input.accessToken.trim()) {
@@ -53,10 +29,19 @@ export const listFreeUsers = createServerFn({ method: "GET" })
     return { accessToken: input.accessToken.trim() };
   })
   .handler(async ({ data }): Promise<ListFreeUsersResult> => {
-    await assertAdminCaller(data.accessToken);
-    const supabaseAdmin = getSupabaseAdmin();
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
 
-    const { data: settingsRow } = await supabaseAdmin
+    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(data.accessToken);
+    if (userErr || !userData?.user) throw new Error("Unauthorized: invalid session.");
+
+    const { data: isAdmin, error: roleErr } = await db.rpc("has_role", {
+      _user_id: userData.user.id,
+      _role: "admin",
+    });
+    if (roleErr || !isAdmin) throw new Error("Forbidden: admin access required.");
+
+    const { data: settingsRow } = await db
       .from("subscription_settings")
       .select("trial_duration_days")
       .eq("id", true)
@@ -84,11 +69,9 @@ export const listFreeUsers = createServerFn({ method: "GET" })
     }
 
     const [{ data: profiles }, { data: accessRows }, { data: adminRoles }] = await Promise.all([
-      supabaseAdmin.from("profiles").select("user_id, display_name"),
-      supabaseAdmin
-        .from("subscription_access")
-        .select("user_id, first_login_at, last_login_at, subscription_ends_at, trial_ends_at"),
-      supabaseAdmin.from("user_roles").select("user_id, role").eq("role", "admin"),
+      db.from("profiles").select("user_id, display_name"),
+      db.from("subscription_access").select("*"),
+      db.from("user_roles").select("user_id, role").eq("role", "admin"),
     ]);
 
     const profileMap = new Map<string, string>();
@@ -101,6 +84,7 @@ export const listFreeUsers = createServerFn({ method: "GET" })
       {
         first_login_at: string | null;
         last_login_at: string | null;
+        trial_started_at: string | null;
         subscription_ends_at: string | null;
         trial_ends_at: string | null;
       }
@@ -110,13 +94,14 @@ export const listFreeUsers = createServerFn({ method: "GET" })
         accessMap.set(row.user_id, {
           first_login_at: row.first_login_at ?? null,
           last_login_at: row.last_login_at ?? null,
+          trial_started_at: row.trial_started_at ?? null,
           subscription_ends_at: row.subscription_ends_at ?? null,
           trial_ends_at: row.trial_ends_at ?? null,
         });
       }
     }
 
-    const adminSet = new Set<string>((adminRoles ?? []).map((r) => r.user_id));
+    const adminSet = new Set<string>((adminRoles ?? []).map((r: { user_id: string }) => r.user_id));
     const nowMs = Date.now();
     const msPerDay = 24 * 60 * 60 * 1000;
     const freeUsers: AdminFreeUser[] = [];
@@ -129,7 +114,8 @@ export const listFreeUsers = createServerFn({ method: "GET" })
         : 0;
       if (subEndsMs > nowMs) continue;
 
-      const firstLoginAt = access?.first_login_at ?? u.created_at ?? null;
+      const firstLoginAt =
+        access?.first_login_at ?? access?.trial_started_at ?? u.last_sign_in_at ?? u.created_at ?? null;
       const lastLoginAt = access?.last_login_at ?? u.last_sign_in_at ?? firstLoginAt;
 
       let freeTrialEndsAt: string | null = null;
