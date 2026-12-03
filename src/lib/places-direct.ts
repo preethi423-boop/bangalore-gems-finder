@@ -6,15 +6,19 @@ import { selectEVStation } from "./ev-route";
 import {
   buildCumulativeDistances,
   decodePolyline,
+  LONG_JOURNEY_THRESHOLD_SECONDS,
   getEVCheckpointDistancesKm,
+  getHotelRestCheckpoints,
   getTourSamplePoints,
   getTourSearchQueries,
   mergeTourStops,
   pointAtDistance,
   rankAndSelectTopPlaces,
   rankDestinationPlaces,
+  rankHotelsForRestStop,
   selectEVStationForCheckpoint,
   type DestinationSpot,
+  type HotelRestOption,
   type TourCategory,
   type TourStop,
 } from "./tour-route";
@@ -172,6 +176,7 @@ export async function getNearbyWithKey(
 export type RouteResult = {
   evStation?: PlaceLite;
   distanceMeters?: number;
+  durationSeconds?: number;
   distanceText: string;
   durationText: string;
   fareEstimates: Array<{
@@ -189,6 +194,8 @@ export type TourPlanResult = RouteResult & {
   includeEV: boolean;
   includeAtDestination: boolean;
   destinationSpots: DestinationSpot[];
+  isLongJourney: boolean;
+  hotelOptions: HotelRestOption[];
   categories: TourCategory[];
 };
 
@@ -364,6 +371,63 @@ export async function computeTourRouteWithKey(
     ? rankDestinationPlaces(destinationBatches.flat(), destination, 10)
     : [];
 
+  // 6. If total travel time exceeds 10 hours, suggest top-rated hotels along the way to take rest.
+  const effectiveDurationSeconds = Math.max(
+    baseRoute.durationSeconds ?? 0,
+    finalRoute.durationSeconds ?? 0,
+  );
+  const isLongJourney = effectiveDurationSeconds > LONG_JOURNEY_THRESHOLD_SECONDS;
+  const hotelCheckpoints = isLongJourney
+    ? getHotelRestCheckpoints(effectiveDurationSeconds, routeDistanceMeters)
+    : [];
+
+  const hotelBatches = hotelCheckpoints.length
+    ? await Promise.all(
+        hotelCheckpoints.map(async (cp) => {
+          const targetMeters = cp.distanceKm * 1000 * scaleRatio;
+          const coord = pointAtDistance(path, cumMeters, targetMeters);
+          let hotels = await searchPlacesNearPointWithKey(
+            key,
+            "best rated hotel lodge stay",
+            coord,
+            15000,
+            8,
+          ).catch(() => [] as PlaceLite[]);
+          if (!hotels.length) {
+            hotels = await searchPlacesNearPointWithKey(
+              key,
+              "hotel stay resort",
+              coord,
+              30000,
+              8,
+            ).catch(() => [] as PlaceLite[]);
+          }
+          return { cp, coord, hotels };
+        }),
+      )
+    : [];
+
+  const usedHotelIds = new Set<string>([
+    destination.id,
+    ...orderedStops.map((s) => s.place.id),
+  ]);
+  const hotelOptions: HotelRestOption[] = [];
+  for (const { cp, coord, hotels } of hotelBatches) {
+    const ranked = rankHotelsForRestStop(
+      hotels,
+      coord,
+      cp.distanceKm,
+      cp.restStopIndex,
+      cp.approxHours,
+      usedHotelIds,
+      4,
+    );
+    for (const opt of ranked) {
+      usedHotelIds.add(opt.place.id);
+      hotelOptions.push(opt);
+    }
+  }
+
   return {
     ...finalRoute,
     tourStops: orderedStops,
@@ -373,6 +437,8 @@ export async function computeTourRouteWithKey(
     includeEV,
     includeAtDestination,
     destinationSpots,
+    isLongJourney,
+    hotelOptions,
     categories: resolvedCategories,
   };
 }
@@ -430,6 +496,7 @@ export async function computeRouteWithKey(
   const seconds = Number(String(route.duration ?? "0s").replace("s", ""));
   return {
     distanceMeters: meters,
+    durationSeconds: seconds,
     distanceText: meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`,
     durationText:
       seconds >= 3600

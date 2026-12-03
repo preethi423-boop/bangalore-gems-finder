@@ -2,7 +2,7 @@ import type { PlaceLite } from "./places.functions";
 
 export type Coordinates = { lat: number; lng: number };
 
-export type TourStopKind = "place" | "ev";
+export type TourStopKind = "place" | "ev" | "hotel";
 
 export type TourStop = {
   kind: TourStopKind;
@@ -410,5 +410,97 @@ export function rankDestinationPlaces(
       place: item.place,
       distanceFromDestKm: item.distanceFromDestKm,
       rank: idx + 1,
+    }));
+}
+
+export const LONG_JOURNEY_THRESHOLD_SECONDS = 10 * 3600;
+
+export type HotelRestCheckpoint = {
+  restStopIndex: number;
+  fraction: number;
+  distanceKm: number;
+  approxHours: number;
+};
+
+export type HotelRestOption = {
+  place: PlaceLite;
+  distanceAlongKm: number;
+  restStopIndex: number;
+  approxHoursFromStart: number;
+};
+
+/**
+ * Computes recommended hotel rest-stop checkpoints along the route when
+ * total travel time exceeds 10 hours.
+ */
+export function getHotelRestCheckpoints(
+  totalDurationSeconds: number,
+  totalDistanceMeters: number,
+): HotelRestCheckpoint[] {
+  if (
+    !Number.isFinite(totalDurationSeconds) ||
+    totalDurationSeconds <= LONG_JOURNEY_THRESHOLD_SECONDS
+  ) {
+    return [];
+  }
+  const totalHours = totalDurationSeconds / 3600;
+  const totalKm = Math.max(0, totalDistanceMeters) / 1000;
+  const count = Math.max(1, Math.min(3, Math.floor(totalHours / 8)));
+  const checkpoints: HotelRestCheckpoint[] = [];
+  for (let i = 1; i <= count; i++) {
+    const fraction = i / (count + 1);
+    checkpoints.push({
+      restStopIndex: i,
+      fraction,
+      distanceKm: Math.round(totalKm * fraction),
+      approxHours: Math.round(totalHours * fraction * 10) / 10,
+    });
+  }
+  return checkpoints;
+}
+
+/**
+ * Ranks top-rated hotels near a long-journey rest checkpoint along the route.
+ */
+export function rankHotelsForRestStop(
+  candidates: PlaceLite[],
+  checkpoint: Coordinates,
+  distanceAlongKm: number,
+  restStopIndex: number,
+  approxHoursFromStart: number,
+  excludedIds: Set<string>,
+  limit = 4,
+): HotelRestOption[] {
+  const seen = new Set<string>(excludedIds);
+  const scored: Array<{ place: PlaceLite; score: number }> = [];
+
+  for (const hotel of candidates) {
+    if (
+      !hotel.id ||
+      seen.has(hotel.id) ||
+      !Number.isFinite(hotel.lat) ||
+      !Number.isFinite(hotel.lng)
+    ) {
+      continue;
+    }
+    seen.add(hotel.id);
+    const distMeters = haversineMeters(checkpoint, hotel);
+    const rating = hotel.rating ?? 3.5;
+    const popularity = Math.log10((hotel.ratingCount ?? 1) + 10);
+    const detourPenalty = (distMeters / 10000) * 0.3;
+    scored.push({
+      place: hotel,
+      score: rating * popularity - detourPenalty,
+    });
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((item) => ({
+      place: item.place,
+      distanceAlongKm,
+      restStopIndex,
+      approxHoursFromStart,
     }));
 }
