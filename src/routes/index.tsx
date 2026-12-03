@@ -46,7 +46,6 @@ import { PlacePhotos } from "@/components/PlacePhotos";
 import { AccountMenu } from "@/components/AccountMenu";
 import { FavoritesSheet } from "@/components/FavoritesSheet";
 import { PromoStrip } from "@/components/PromoStrip";
-import { ExploreNearby } from "@/components/ExploreNearby";
 import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1589,8 +1588,6 @@ function Index() {
               </div>
 
               {routePanel}
-
-              <ExploreNearby key={`${details.id}-${rangeKm}`} details={details} nearby={nearby} rangeKm={rangeKm} session={session} isAdmin={isAdmin} onSelect={selectById} />
 
               <SharePlaceCard details={details} nearby={nearby} />
 
