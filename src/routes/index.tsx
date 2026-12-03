@@ -61,7 +61,9 @@ import {
 
 import {
   TOUR_CATEGORY_OPTIONS,
+  type HotelRestOption,
   type TourCategory,
+  type TourStop,
 } from "@/lib/tour-route";
 import {
   searchPlacesWithKey,
@@ -243,6 +245,7 @@ async function searchPlacesPaginated({
 function buildGoogleMapsDirectionsUrl(
   destination: { lat: number; lng: number },
   waypoints: Array<{ lat: number; lng: number }> = [],
+  origin?: { lat: number; lng: number },
 ) {
   const params = new URLSearchParams({
     api: "1",
@@ -250,6 +253,9 @@ function buildGoogleMapsDirectionsUrl(
     travelmode: "driving",
     dir_action: "navigate",
   });
+  if (origin) {
+    params.set("origin", `${origin.lat},${origin.lng}`);
+  }
   if (waypoints.length > 0) {
     params.set(
       "waypoints",
@@ -330,6 +336,7 @@ function Index() {
   const [tourCategories, setTourCategories] = useState<TourCategory[]>(["all"]);
   const [tourIncludeEV, setTourIncludeEV] = useState(false);
   const [tourAtDestination, setTourAtDestination] = useState(false);
+  const [selectedTourHotels, setSelectedTourHotels] = useState<HotelRestOption[]>([]);
   const [routePlaces, setRoutePlaces] = useState<PlaceLite[]>([]);
   const [rangeKm, setRangeKm] = useState(5);
   const [lastPlace, setLastPlace] = useState<PlaceLite | null>(null);
@@ -714,6 +721,7 @@ function Index() {
       if (version !== requestVersion.current) return;
       setRoute(plan);
       setTourPlan(plan);
+      setSelectedTourHotels([]);
       setRouteStops([
         ...plan.tourStops.map((stop) =>
           stop.kind === "ev"
@@ -776,6 +784,7 @@ function Index() {
     setRouteWaypoints([]);
     setPlanRouteOn(false);
     setTourPlan(null);
+    setSelectedTourHotels([]);
     setTourPanelOpen(false);
     setError(null);
     setSheet("peek");
@@ -821,9 +830,13 @@ function Index() {
   });
 
   const openGoogleMapsDirections = useCallback(
-    (destination: { lat: number; lng: number }, waypoints: Array<{ lat: number; lng: number }> = []) => {
+    (
+      destination: { lat: number; lng: number },
+      waypoints: Array<{ lat: number; lng: number }> = [],
+      origin?: { lat: number; lng: number },
+    ) => {
       closeSearchResults();
-      const url = buildGoogleMapsDirectionsUrl(destination, waypoints);
+      const url = buildGoogleMapsDirectionsUrl(destination, waypoints, origin);
       window.open(url, "_blank", "noopener,noreferrer");
     },
     [closeSearchResults],
@@ -983,12 +996,58 @@ function Index() {
     .flatMap((g) => g.places.map((p) => ({ ...p, kind: g.key })))
     .slice(0, 40);
   const baseMarkers = nearbyMarkers.length > 0 ? nearbyMarkers : searchMarkers;
+  const toggleTourHotel = (hotel: HotelRestOption) => {
+    setSelectedTourHotels((prev) => {
+      const exists = prev.some((h) => h.place.id === hotel.place.id);
+      const next = exists
+        ? prev.filter((h) => h.place.id !== hotel.place.id)
+        : [...prev, hotel].sort((a, b) => a.distanceAlongKm - b.distanceAlongKm);
+      if (tourPlan) {
+        const merged: TourStop[] = [
+          ...tourPlan.tourStops,
+          ...next.map((h) => ({
+            kind: "hotel" as const,
+            place: h.place,
+            distanceAlongKm: h.distanceAlongKm,
+          })),
+        ].sort((a, b) => a.distanceAlongKm - b.distanceAlongKm);
+        setRouteWaypoints(
+          merged.map((stop) => ({ lat: stop.place.lat, lng: stop.place.lng })),
+        );
+      }
+      return next;
+    });
+  };
+
+  const combinedTourStops: TourStop[] = tourPlan
+    ? [
+        ...tourPlan.tourStops,
+        ...selectedTourHotels.map((h) => ({
+          kind: "hotel" as const,
+          place: h.place,
+          distanceAlongKm: h.distanceAlongKm,
+        })),
+      ].sort((a, b) => a.distanceAlongKm - b.distanceAlongKm)
+    : [];
+
   const tourMarkers: MapMarker[] = tourPlan
-    ? tourPlan.tourStops.map((stop) => ({
-        ...stop.place,
-        kind: stop.kind === "ev" ? "evcar" : "tourstop",
-        markerLabel: stop.kind === "place" && stop.rank ? String(stop.rank) : undefined,
-      }))
+    ? [
+        ...combinedTourStops.map((stop) => ({
+          ...stop.place,
+          kind: (stop.kind === "ev" ? "evcar" : "tourstop") as MapMarker["kind"],
+          markerLabel:
+            stop.kind === "place" && stop.rank
+              ? String(stop.rank)
+              : stop.kind === "hotel"
+                ? "H"
+                : undefined,
+        })),
+        ...tourPlan.destinationSpots.map((spot) => ({
+          ...spot.place,
+          kind: "tourstop" as MapMarker["kind"],
+          markerLabel: `D${spot.rank}`,
+        })),
+      ]
     : [];
   const tourMarkerIds = new Set(tourMarkers.map((m) => m.id));
   const markers: MapMarker[] = tourMarkers.length
@@ -1142,7 +1201,7 @@ function Index() {
             onClick={() =>
               openGoogleMapsDirections(
                 { lat: details.lat, lng: details.lng },
-                tourPlan.tourStops.map((stop) => ({
+                combinedTourStops.map((stop) => ({
                   lat: stop.place.lat,
                   lng: stop.place.lng,
                 })),
@@ -1264,6 +1323,9 @@ function Index() {
                 {tourPlan.includeAtDestination
                   ? ` · ${tourPlan.destinationSpots.length} top ${tourPlan.destinationSpots.length === 1 ? "place" : "places"} at destination`
                   : ""}
+                {selectedTourHotels.length > 0
+                  ? ` · ${selectedTourHotels.length} rest ${selectedTourHotels.length === 1 ? "hotel" : "hotels"}`
+                  : ""}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1282,7 +1344,7 @@ function Index() {
                 onClick={() =>
                   openGoogleMapsDirections(
                     { lat: details.lat, lng: details.lng },
-                    tourPlan.tourStops.map((stop) => ({
+                    combinedTourStops.map((stop) => ({
                       lat: stop.place.lat,
                       lng: stop.place.lng,
                     })),
@@ -1295,6 +1357,87 @@ function Index() {
             </div>
           </div>
 
+
+          {tourPlan.isLongJourney ? (
+            <div className="mt-3 rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <Clock3 className="size-4 text-indigo-600" />
+                    Long journey ({tourPlan.durationText}) — Add a hotel on the way to rest
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Your journey is over 10 hours. Add a rest-stop hotel along the route to split your drive, then use{" "}
+                    <span className="font-medium text-foreground">Start after rest</span> to resume from the hotel.
+                  </p>
+                </div>
+                {selectedTourHotels.length > 0 ? (
+                  <Badge variant="default" className="text-[11px]">
+                    {selectedTourHotels.length} hotel{selectedTourHotels.length === 1 ? "" : "s"} added
+                  </Badge>
+                ) : null}
+              </div>
+
+              {tourPlan.hotelOptions.length > 0 ? (
+                <ul className="mt-2.5 space-y-2">
+                  {tourPlan.hotelOptions.map((hotel) => {
+                    const isAdded = selectedTourHotels.some(
+                      (h) => h.place.id === hotel.place.id,
+                    );
+                    return (
+                      <li
+                        key={`hotel-opt-${hotel.place.id}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {hotel.place.name}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            ~{hotel.distanceAlongKm} km along route (~{hotel.approxHoursFromStart} hrs in)
+                            {hotel.place.address ? ` · ${hotel.place.address}` : ""}
+                          </p>
+                          <div className="mt-1 flex items-center gap-2">
+                            <Stars rating={hotel.place.rating} />
+                            {hotel.place.ratingCount ? (
+                              <span className="text-[11px] text-muted-foreground">
+                                {hotel.place.ratingCount.toLocaleString("en-IN")} reviews
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isAdded ? "default" : "outline"}
+                          className="gap-1.5"
+                          aria-pressed={isAdded}
+                          onClick={() => toggleTourHotel(hotel)}
+                        >
+                          {isAdded ? (
+                            <>
+                              <CircleCheck className="size-4" />
+                              Added to route
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="size-4" />
+                              Add hotel
+                            </>
+                          )}
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  No highway rest hotels were returned near the midpoint checkpoint.
+                </p>
+              )}
+            </div>
+          ) : null}
+
           <ol className="mt-3 space-y-2.5">
             <li className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-xs">
               <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
@@ -1306,57 +1449,106 @@ function Index() {
               </div>
             </li>
 
-            {tourPlan.tourStops.map((stop) => (
-              <li
-                key={`${stop.kind}-${stop.place.id}`}
-                className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3"
-              >
-                {stop.kind === "ev" ? (
-                  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-green-600 text-[11px] font-bold text-white">
-                    ⚡
-                  </span>
-                ) : (
-                  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-600 text-[11px] font-bold text-white">
-                    {stop.rank}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTourPanelOpen(false);
-                        select(stop.place);
-                      }}
-                      className="text-left text-sm font-semibold text-foreground hover:text-primary hover:underline"
-                    >
-                      {stop.place.name}
-                    </button>
-                    <Badge variant={stop.kind === "ev" ? "default" : "secondary"} className="text-[10px]">
-                      {stop.kind === "ev"
-                        ? `EV · ${stop.checkpointKm} km mark`
-                        : `${stop.distanceAlongKm} km along route`}
-                    </Badge>
-                  </div>
-                  {stop.place.address ? (
-                    <p className="mt-0.5 text-xs text-muted-foreground">{stop.place.address}</p>
-                  ) : null}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <Stars rating={stop.place.rating} />
-                    {stop.place.ratingCount ? (
-                      <span className="text-[11px] text-muted-foreground">
-                        {stop.place.ratingCount.toLocaleString("en-IN")} reviews
-                      </span>
-                    ) : null}
-                    {stop.place.primaryType ? (
-                      <Badge variant="outline" className="text-[10px]">
-                        {stop.place.primaryType}
+            {combinedTourStops.map((stop, stopIdx) => {
+              const waypointsBefore = combinedTourStops
+                .slice(0, stopIdx)
+                .map((s) => ({ lat: s.place.lat, lng: s.place.lng }));
+              const waypointsAfter = combinedTourStops
+                .slice(stopIdx + 1)
+                .map((s) => ({ lat: s.place.lat, lng: s.place.lng }));
+              return (
+                <li
+                  key={`${stop.kind}-${stop.place.id}`}
+                  className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3"
+                >
+                  {stop.kind === "ev" ? (
+                    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-green-600 text-[11px] font-bold text-white">
+                      ⚡
+                    </span>
+                  ) : stop.kind === "hotel" ? (
+                    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
+                      H
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-600 text-[11px] font-bold text-white">
+                      {stop.rank}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTourPanelOpen(false);
+                          select(stop.place);
+                        }}
+                        className="text-left text-sm font-semibold text-foreground hover:text-primary hover:underline"
+                      >
+                        {stop.place.name}
+                      </button>
+                      <Badge variant={stop.kind === "ev" || stop.kind === "hotel" ? "default" : "secondary"} className="text-[10px]">
+                        {stop.kind === "ev"
+                          ? `EV · ${stop.checkpointKm} km mark`
+                          : stop.kind === "hotel"
+                            ? `Rest hotel · ${stop.distanceAlongKm} km`
+                            : `${stop.distanceAlongKm} km along route`}
                       </Badge>
+                    </div>
+                    {stop.place.address ? (
+                      <p className="mt-0.5 text-xs text-muted-foreground">{stop.place.address}</p>
+                    ) : null}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <Stars rating={stop.place.rating} />
+                      {stop.place.ratingCount ? (
+                        <span className="text-[11px] text-muted-foreground">
+                          {stop.place.ratingCount.toLocaleString("en-IN")} reviews
+                        </span>
+                      ) : null}
+                      {stop.place.primaryType ? (
+                        <Badge variant="outline" className="text-[10px]">
+                          {stop.place.primaryType}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {stop.kind === "hotel" ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 text-xs"
+                          onClick={() =>
+                            openGoogleMapsDirections(
+                              { lat: stop.place.lat, lng: stop.place.lng },
+                              waypointsBefore,
+                            )
+                          }
+                        >
+                          <Navigation className="size-3.5" />
+                          Drive to hotel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="default"
+                          className="h-7 gap-1 text-xs"
+                          onClick={() =>
+                            openGoogleMapsDirections(
+                              { lat: details.lat, lng: details.lng },
+                              waypointsAfter,
+                              { lat: stop.place.lat, lng: stop.place.lng },
+                            )
+                          }
+                        >
+                          <Play className="size-3.5" />
+                          Start after rest
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
 
             <li className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
               <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-700 text-[11px] font-bold text-white">
