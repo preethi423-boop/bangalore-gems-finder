@@ -12,6 +12,53 @@ export type TourStop = {
   rank?: number;
 };
 
+export type TourCategory =
+  | "temples"
+  | "famous"
+  | "hill_stations"
+  | "waterfalls"
+  | "all";
+
+export type TourCategoryOption = {
+  key: TourCategory;
+  label: string;
+  query: string;
+};
+
+export const TOUR_CATEGORY_OPTIONS: TourCategoryOption[] = [
+  { key: "temples", label: "Temples", query: "famous temple shrine" },
+  {
+    key: "famous",
+    label: "Famous tour places",
+    query: "famous tourist attraction landmark viewpoint",
+  },
+  { key: "hill_stations", label: "Hill stations", query: "hill station viewpoint peak" },
+  { key: "waterfalls", label: "Waterfalls", query: "waterfall falls scenic spot" },
+  {
+    key: "all",
+    label: "All",
+    query: "famous tourist attraction temple hill station waterfall",
+  },
+];
+
+/**
+ * Resolves Google Places search queries for the selected tour categories.
+ */
+export function getTourSearchQueries(categories?: TourCategory[]): string[] {
+  if (!categories || categories.length === 0 || categories.includes("all")) {
+    const allOpt = TOUR_CATEGORY_OPTIONS.find((o) => o.key === "all");
+    return [allOpt?.query ?? "famous tourist attraction temple hill station waterfall"];
+  }
+  const unique = Array.from(new Set(categories));
+  const queries = unique
+    .map((key) => TOUR_CATEGORY_OPTIONS.find((o) => o.key === key)?.query)
+    .filter((q): q is string => Boolean(q));
+  return queries.length
+    ? queries
+    : ["famous tourist attraction temple hill station waterfall"];
+}
+
+
 /**
  * Decodes a Google Encoded Polyline string into lat/lng coordinates.
  * Pure TypeScript implementation so routing logic works without window.google.
@@ -128,12 +175,12 @@ export function projectOntoPath(
 }
 
 /**
- * Computes EV charging checkpoint distances in km for every `intervalKm` (default 100 km)
+ * Computes EV charging checkpoint distances in km for every `intervalKm` (default 150 km)
  * strictly before reaching the destination.
  */
 export function getEVCheckpointDistancesKm(
   totalDistanceMeters: number,
-  intervalKm = 100,
+  intervalKm = 150,
 ): number[] {
   if (intervalKm <= 0 || !Number.isFinite(totalDistanceMeters)) return [];
   const totalKm = totalDistanceMeters / 1000;
@@ -218,7 +265,9 @@ export function rankAndSelectTopPlaces(
   }
 
   const inCorridor = scored.filter((item) => item.offsetMeters <= corridorMeters);
-  const pool = inCorridor.length >= limit ? inCorridor : scored;
+  const corridorPool = inCorridor.length >= limit ? inCorridor : scored;
+  const ratedPool = corridorPool.filter((item) => (item.place.rating ?? 0) > 0);
+  const pool = ratedPool.length >= limit ? ratedPool : corridorPool;
 
   const top = [...pool]
     .sort((a, b) => b.score - a.score)
@@ -234,7 +283,7 @@ export function rankAndSelectTopPlaces(
 }
 
 /**
- * Selects the best EV charging station closest to a 100 km checkpoint,
+ * Selects the best EV charging station closest to a 150 km checkpoint,
  * avoiding duplicates already selected for earlier checkpoints.
  */
 export function selectEVStationForCheckpoint(
@@ -273,7 +322,7 @@ export function selectEVStationForCheckpoint(
 }
 
 /**
- * Merges Top 5 tour places and 100 km EV charging stations in route order
+ * Merges Top 5 tour places and 150 km EV charging stations in route order
  * from origin to destination, respecting Google Routes' 25-waypoint limit.
  */
 export function mergeTourStops(
