@@ -12,7 +12,9 @@ import {
   mergeTourStops,
   pointAtDistance,
   rankAndSelectTopPlaces,
+  rankDestinationPlaces,
   selectEVStationForCheckpoint,
+  type DestinationSpot,
   type TourCategory,
   type TourStop,
 } from "./tour-route";
@@ -185,6 +187,8 @@ export type TourPlanResult = RouteResult & {
   evStations: PlaceLite[];
   evIntervalKm: number;
   includeEV: boolean;
+  includeAtDestination: boolean;
+  destinationSpots: DestinationSpot[];
   categories: TourCategory[];
 };
 
@@ -231,12 +235,14 @@ export async function computeTourRouteWithKey(
     evIntervalKm?: number;
     categories?: TourCategory[];
     includeEV?: boolean;
+    includeAtDestination?: boolean;
   },
 ): Promise<TourPlanResult> {
   explorationSignal();
   const topPlaceCount = options?.topPlaceCount ?? 5;
   const evIntervalKm = options?.evIntervalKm ?? 150;
   const includeEV = options?.includeEV ?? false;
+  const includeAtDestination = options?.includeAtDestination ?? false;
   const resolvedCategories: TourCategory[] =
     options?.categories && options.categories.length > 0
       ? options.categories
@@ -272,7 +278,15 @@ export async function computeTourRouteWithKey(
     ),
   );
 
-  const [placeBatches, evBatches] = await Promise.all([
+  const destinationQueries = includeAtDestination
+    ? [
+        "top rated sightseeing places",
+        "famous tourist attractions",
+        "must visit places landmarks viewpoints",
+      ]
+    : [];
+
+  const [placeBatches, evBatches, destinationBatches] = await Promise.all([
     Promise.all(placeTasks),
     Promise.all(
       checkpointDistancesKm.map(async (km) => {
@@ -296,6 +310,17 @@ export async function computeTourRouteWithKey(
         }
         return { km, coord, stations };
       }),
+    ),
+    Promise.all(
+      destinationQueries.map((q) =>
+        searchPlacesNearPointWithKey(
+          key,
+          q,
+          { lat: destination.lat, lng: destination.lng },
+          15000,
+          10,
+        ).catch(() => [] as PlaceLite[]),
+      ),
     ),
   ]);
 
@@ -335,6 +360,10 @@ export async function computeTourRouteWithKey(
         )
       : baseRoute;
 
+  const destinationSpots = includeAtDestination
+    ? rankDestinationPlaces(destinationBatches.flat(), destination, 10)
+    : [];
+
   return {
     ...finalRoute,
     tourStops: orderedStops,
@@ -342,6 +371,8 @@ export async function computeTourRouteWithKey(
     evStations: orderedStops.filter((s) => s.kind === "ev").map((s) => s.place),
     evIntervalKm,
     includeEV,
+    includeAtDestination,
+    destinationSpots,
     categories: resolvedCategories,
   };
 }

@@ -351,3 +351,64 @@ export function mergeTourStops(
   const combined = [...evList.slice(0, maxWaypoints), ...placeList.slice(0, allowedPlaces)];
   return combined.sort((a, b) => a.distanceAlongKm - b.distanceAlongKm);
 }
+
+export type DestinationSpot = {
+  place: PlaceLite;
+  distanceFromDestKm: number;
+  rank: number;
+};
+
+/**
+ * Ranks top-rated sightseeing, famous, and must-visit places around the destination
+ * by rating and review volume, deduplicating and excluding the destination itself.
+ */
+export function rankDestinationPlaces(
+  candidates: PlaceLite[],
+  destination: Pick<PlaceLite, "id" | "lat" | "lng">,
+  limit = 10,
+): DestinationSpot[] {
+  const seen = new Set<string>([destination.id]);
+  const scored: Array<{
+    place: PlaceLite;
+    distanceFromDestKm: number;
+    score: number;
+  }> = [];
+
+  for (const place of candidates) {
+    if (
+      !place.id ||
+      seen.has(place.id) ||
+      !Number.isFinite(place.lat) ||
+      !Number.isFinite(place.lng)
+    ) {
+      continue;
+    }
+    seen.add(place.id);
+    const distMeters = haversineMeters(
+      { lat: destination.lat, lng: destination.lng },
+      { lat: place.lat, lng: place.lng },
+    );
+    const rating = place.rating ?? 0;
+    const popularity = Math.log10((place.ratingCount ?? 1) + 10);
+    scored.push({
+      place,
+      distanceFromDestKm: Math.round((distMeters / 1000) * 10) / 10,
+      score: rating * popularity,
+    });
+  }
+
+  const rated = scored.filter((item) => (item.place.rating ?? 0) > 0);
+  const pool = rated.length >= Math.min(limit, 3) ? rated : scored;
+
+  return [...pool]
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return (b.place.rating ?? 0) - (a.place.rating ?? 0);
+    })
+    .slice(0, limit)
+    .map((item, idx) => ({
+      place: item.place,
+      distanceFromDestKm: item.distanceFromDestKm,
+      rank: idx + 1,
+    }));
+}
