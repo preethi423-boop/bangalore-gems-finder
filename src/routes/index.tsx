@@ -329,6 +329,7 @@ function Index() {
   const [tourPanelOpen, setTourPanelOpen] = useState(false);
   const [tourCategories, setTourCategories] = useState<TourCategory[]>(["all"]);
   const [tourIncludeEV, setTourIncludeEV] = useState(false);
+  const [tourAtDestination, setTourAtDestination] = useState(false);
   const [routePlaces, setRoutePlaces] = useState<PlaceLite[]>([]);
   const [rangeKm, setRangeKm] = useState(5);
   const [lastPlace, setLastPlace] = useState<PlaceLite | null>(null);
@@ -687,10 +688,12 @@ function Index() {
       dest,
       categories,
       includeEV,
+      includeAtDestination,
     }: {
       dest: PlaceDetails;
       categories: TourCategory[];
       includeEV: boolean;
+      includeAtDestination: boolean;
     }) => {
       explorationSignal();
       const key = userKey || (await getDefaultMapsKey().catch(() => ""));
@@ -702,6 +705,7 @@ function Index() {
         evIntervalKm: 150,
         categories,
         includeEV,
+        includeAtDestination,
       });
       explorationSignal();
       return { plan, version, destinationName: dest.name };
@@ -1155,7 +1159,7 @@ function Index() {
         <p className="text-sm font-semibold">What would you like to include along the way?</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Select one or more categories for the top 5 rated spots between your location and{" "}
-          {details.name}. Add EV stations to include a charger every 150 km.
+          {details.name}. Add EV stations for a charger every 150 km, or At destination for top-rated sightseeing and must-visit places there.
         </p>
 
         <div className="mt-3 flex flex-wrap gap-2">
@@ -1188,6 +1192,17 @@ function Index() {
           <Button
             type="button"
             size="sm"
+            variant={tourAtDestination ? "default" : "outline"}
+            className="gap-1.5"
+            aria-pressed={tourAtDestination}
+            onClick={() => setTourAtDestination((v) => !v)}
+          >
+            <MapPin className="size-4" />
+            At destination
+          </Button>
+          <Button
+            type="button"
+            size="sm"
             variant={tourCategories.includes("all") ? "default" : "outline"}
             aria-pressed={tourCategories.includes("all")}
             onClick={() => toggleTourCategory("all")}
@@ -1200,6 +1215,7 @@ function Index() {
           <p className="text-xs text-muted-foreground">
             Selected: <span className="font-medium text-foreground">{tourCategoryLabels(tourCategories)}</span>
             {tourIncludeEV ? " · EV station every 150 km" : ""}
+            {tourAtDestination ? " · Top sights at destination" : ""}
           </p>
           <Button
             type="button"
@@ -1213,6 +1229,7 @@ function Index() {
                 dest: details,
                 categories: tourCategories,
                 includeEV: tourIncludeEV,
+                includeAtDestination: tourAtDestination,
               });
             }}
           >
@@ -1229,7 +1246,7 @@ function Index() {
       {planTourMutation.isPending ? (
         <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 p-4 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin text-primary" />
-          Searching top 5 rated spots{tourIncludeEV ? " and EV stations every 150 km" : ""} along your route…
+          Searching top 5 rated spots{tourIncludeEV ? ", EV stations every 150 km" : ""}{tourAtDestination ? ", and top must-visit places at destination" : ""}…
         </div>
       ) : null}
 
@@ -1243,6 +1260,9 @@ function Index() {
                 {tourPlan.topPlaces.length === 1 ? "spot" : "spots"}
                 {tourPlan.includeEV
                   ? ` · ${tourPlan.evStations.length} EV ${tourPlan.evStations.length === 1 ? "station" : "stations"} (every ${tourPlan.evIntervalKm} km)`
+                  : ""}
+                {tourPlan.includeAtDestination
+                  ? ` · ${tourPlan.destinationSpots.length} top ${tourPlan.destinationSpots.length === 1 ? "place" : "places"} at destination`
                   : ""}
               </p>
             </div>
@@ -1356,6 +1376,96 @@ function Index() {
               </div>
             </li>
           </ol>
+
+
+          {tourPlan.includeAtDestination ? (
+            <div className="mt-4 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <MapPin className="size-4 text-primary" />
+                    Top rated &amp; must-visit places at {details.name}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Famous sightseeing and must-visit spots around your destination
+                  </p>
+                </div>
+                <Badge variant="secondary" className="text-[11px]">
+                  {tourPlan.destinationSpots.length}{" "}
+                  {tourPlan.destinationSpots.length === 1 ? "place" : "places"}
+                </Badge>
+              </div>
+
+              {tourPlan.destinationSpots.length > 0 ? (
+                <ol className="mt-3 space-y-2.5">
+                  {tourPlan.destinationSpots.map((spot) => (
+                    <li
+                      key={`dest-${spot.place.id}`}
+                      className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3"
+                    >
+                      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-600 text-[11px] font-bold text-white">
+                        {spot.rank}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTourPanelOpen(false);
+                              select(spot.place);
+                            }}
+                            className="text-left text-sm font-semibold text-foreground hover:text-primary hover:underline"
+                          >
+                            {spot.place.name}
+                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant="secondary" className="text-[10px]">
+                              {spot.distanceFromDestKm} km away
+                            </Badge>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-6 gap-1 px-2 text-[11px]"
+                              onClick={() =>
+                                openGoogleMapsDirections({
+                                  lat: spot.place.lat,
+                                  lng: spot.place.lng,
+                                })
+                              }
+                            >
+                              <Play className="size-3" />
+                              Start
+                            </Button>
+                          </div>
+                        </div>
+                        {spot.place.address ? (
+                          <p className="mt-0.5 text-xs text-muted-foreground">{spot.place.address}</p>
+                        ) : null}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <Stars rating={spot.place.rating} />
+                          {spot.place.ratingCount ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              {spot.place.ratingCount.toLocaleString("en-IN")} reviews
+                            </span>
+                          ) : null}
+                          {spot.place.primaryType ? (
+                            <Badge variant="outline" className="text-[10px]">
+                              {spot.place.primaryType}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  No additional top-rated sightseeing spots were found near {details.name}.
+                </p>
+              )}
+            </div>
+          ) : null}
 
           {tourPlan.includeEV && tourPlan.evStations.length === 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">
