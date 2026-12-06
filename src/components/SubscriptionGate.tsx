@@ -85,7 +85,9 @@ export function SubscriptionGate({
   const remainingTrialMs = trialEndsAtMs !== null ? Math.max(0, trialEndsAtMs - now) : 0;
   const isFreeTrialActive = showTrialBanner && remainingTrialMs > 0;
   const isFreeTrialExpired = showTrialBanner && remainingTrialMs <= 0;
-
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  const showFreeTrialActiveBanner = isFreeTrialActive && remainingTrialMs <= ONE_DAY_MS;
+  const shouldRenderTrialBanner = showFreeTrialActiveBanner || isFreeTrialExpired;
   useEffect(() => {
     if (!showTrialBanner || trialEndsAtMs === null) return;
     setNow(Date.now());
@@ -215,7 +217,7 @@ export function SubscriptionGate({
       )}
 
       {/* First-login-based free trial countdown banner (always bypassed for admin and paid users) */}
-      {showTrialBanner && (
+      {showTrialBanner && shouldRenderTrialBanner && (
         <div
           role="status"
           className={`w-full border-b px-4 py-2.5 text-xs sm:text-sm ${
