@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Returning to Namma Spot...</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #020617;
+        color: #f1f5f9;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        border-radius: 16px;
+        border: 1px solid #1e293b;
+        background: #0f172a;
+        padding: 28px 24px;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 700;
+        color: #ffffff;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #94a3b8;
+      }
+      .error {
+        display: none;
+        margin: 0 0 16px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        background: rgba(239, 68, 68, 0.12);
+        color: #fecaca;
+        font-size: 13px;
+        word-break: break-word;
+      }
+      .btn {
+        display: inline-flex;
+        width: 100%;
+        align-items: center;
+        justify-content: center;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: #ffffff;
+        color: #0f172a;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .secondary {
+        display: inline-block;
+        margin-top: 14px;
+        font-size: 12px;
+        color: #94a3b8;
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1 id="title">Returning to Namma Spot...</h1>
+      <p id="status">
+        Completing your Google sign-in. If the app doesn't open automatically, tap the button below.
+      </p>
+      <div id="error-box" class="error" role="alert"></div>
+      <a id="open-app-btn" class="btn" href="nammaspot://auth-callback">Return to Namma Spot</a>
+      <a id="fallback-link" class="secondary" href="nammaspot://auth-callback">
+        Try direct app link
+      </a>
+    </main>
+
+    <script>
+      (function () {
+        var APP_PACKAGE = "app.lovable.nammaspot";
+        var SCHEME = "nammaspot";
+        var HOST = "auth-callback";
+        var ALLOWED_KEYS = [
+          "code",
+          "state",
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "expires_at",
+          "token_type",
+          "type",
+          "error",
+          "error_code",
+          "error_description"
+        ];
+
+        var searchParams = new URLSearchParams(window.location.search || "");
+        var rawHash = (window.location.hash || "").replace(/^#/, "");
+        var hashParams = new URLSearchParams(rawHash);
+        var forwarded = new URLSearchParams();
+
+        for (var i = 0; i < ALLOWED_KEYS.length; i++) {
+          var key = ALLOWED_KEYS[i];
+          var value = searchParams.get(key);
+          if (value === null) {
+            value = hashParams.get(key);
+          }
+          if (value !== null && value !== "") {
+            forwarded.set(key, value);
+          }
+        }
+
+        var query = forwarded.toString();
+        var suffix = query ? "?" + query : "";
+        var customSchemeUrl = SCHEME + "://" + HOST + suffix;
+        var androidIntentUrl =
+          "intent://" +
+          HOST +
+          suffix +
+          "#Intent;scheme=" +
+          SCHEME +
+          ";package=" +
+          APP_PACKAGE +
+          ";action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end";
+
+        var isAndroid = /Android/i.test(navigator.userAgent || "");
+        var primaryUrl = isAndroid ? androidIntentUrl : customSchemeUrl;
+
+        var openBtn = document.getElementById("open-app-btn");
+        var fallbackLink = document.getElementById("fallback-link");
+        var errorBox = document.getElementById("error-box");
+        var titleEl = document.getElementById("title");
+
+        if (openBtn) openBtn.setAttribute("href", primaryUrl);
+        if (fallbackLink) fallbackLink.setAttribute("href", customSchemeUrl);
+
+        var oauthError = forwarded.get("error_description") || forwarded.get("error");
+        if (oauthError && errorBox) {
+          errorBox.textContent = oauthError;
+          errorBox.style.display = "block";
+          if (titleEl) titleEl.textContent = "Google sign-in didn't complete";
+        }
+
+        // Remove OAuth codes/tokens from the browser URL bar/history after building handoff links.
+        try {
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", window.location.pathname);
+          }
+        } catch (_err) {
+          // Ignore history errors in restricted WebViews.
+        }
+
+        var fallbackTimer = null;
+        function clearFallbackTimer() {
+          if (fallbackTimer !== null) {
+            window.clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+          }
+        }
+
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) clearFallbackTimer();
+        });
+        window.addEventListener("pagehide", clearFallbackTimer);
+
+        // Trigger return to the native app automatically.
+        window.location.replace(primaryUrl);
+
+        // If the browser stays visible on Android, fall back to the raw custom scheme.
+        if (isAndroid) {
+          fallbackTimer = window.setTimeout(function () {
+            if (!document.hidden) {
+              window.location.href = customSchemeUrl;
+            }
+          }, 900);
+        }
+      })();
+    </script>
+  </body>
+</html>
