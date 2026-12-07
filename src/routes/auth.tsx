@@ -1,6 +1,6 @@
 // Google-only authentication route for Namma Spot.
 // Supports both Web OAuth redirects and Capacitor Android deep-link return
-// (Chrome Custom Tab -> nammaspot://auth-callback -> MainActivity).
+// (Chrome Custom Tab -> https://godinexus.com/auth-callback.html -> nammaspot://auth-callback).
 
 import { useEffect, useState } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -10,8 +10,12 @@ import { Browser } from '@capacitor/browser';
 import { supabase } from '@/integrations/supabase/client';
 import { safeAuthReturn } from '@/lib/auth-return';
 import { getDeviceInfo } from '@/lib/device-id';
-
-const NATIVE_CALLBACK_URL = 'nammaspot://auth-callback';
+import {
+  getNativeAuthRedirectUrl,
+  handleNativeAuthCallbackUrl,
+  isNativeAuthCallbackInFlight,
+  isNativeAuthCallbackUrl,
+} from '@/lib/native-auth';
 
 type AuthSearch = {
   returnTo?: '/' | '/subscription' | '/admin';
@@ -48,69 +52,25 @@ function AuthPage() {
       void navigate({ to: returnTo });
     };
 
-    const handleNativeCallbackUrl = async (url: string | undefined) => {
-      if (!url || !url.startsWith(NATIVE_CALLBACK_URL)) return;
-
-      if (Capacitor.isPluginAvailable('Browser')) {
-        await Browser.close().catch(() => {});
+    const processNativeCallback = async (url: string | undefined) => {
+      if (!isNativeAuthCallbackUrl(url)) return;
+      if (active) {
+        setError(null);
+        setLoading(true);
       }
 
-      try {
-        const parsed = new URL(url);
-        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-        const oauthError =
-          parsed.searchParams.get('error_description') ||
-          parsed.searchParams.get('error') ||
-          hashParams.get('error_description') ||
-          hashParams.get('error');
+      const result = await handleNativeAuthCallbackUrl(url);
+      if (!active) return;
 
-        if (oauthError) {
-          if (active) {
-            setError(oauthError);
-            setLoading(false);
-          }
-          return;
-        }
-
-        const code = parsed.searchParams.get('code');
-        if (code) {
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-          if (exchangeError) {
-            if (active) {
-              setError(exchangeError.message || 'Could not complete Google sign-in.');
-              setLoading(false);
-            }
-            return;
-          }
-          if (active) redirectIfSignedIn();
-          return;
-        }
-
-        const accessToken = hashParams.get('access_token');
-        const refreshToken = hashParams.get('refresh_token');
-        if (accessToken && refreshToken) {
-          const { error: sessionError } = await supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-          if (sessionError) {
-            if (active) {
-              setError(sessionError.message || 'Could not complete Google sign-in.');
-              setLoading(false);
-            }
-            return;
-          }
-          if (active) redirectIfSignedIn();
-          return;
-        }
-
-        if (active) setLoading(false);
-      } catch (err) {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Unable to finish Google sign-in.');
-          setLoading(false);
-        }
+      if (result.status === 'authenticated') {
+        redirectIfSignedIn();
+        return;
       }
+
+      if (result.status === 'error') {
+        setError(result.error);
+      }
+      setLoading(false);
     };
 
     supabase.auth.getSession().then(({ data }) => {
@@ -133,12 +93,12 @@ function AuthPage() {
       // Handle cold-start deep link if Android recreated the activity while in browser
       void App.getLaunchUrl().then((launch) => {
         if (active && launch?.url) {
-          void handleNativeCallbackUrl(launch.url);
+          void processNativeCallback(launch.url);
         }
       });
 
       void App.addListener('appUrlOpen', ({ url }) => {
-        void handleNativeCallbackUrl(url);
+        void processNativeCallback(url);
       }).then((handle) => {
         if (active) appUrlListener = handle;
         else void handle.remove();
@@ -150,7 +110,7 @@ function AuthPage() {
           if (!active) return;
           if (data.session) {
             redirectIfSignedIn();
-          } else {
+          } else if (!isNativeAuthCallbackInFlight()) {
             setLoading(false);
           }
         });
@@ -162,7 +122,9 @@ function AuthPage() {
 
     if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Browser')) {
       void Browser.addListener('browserFinished', () => {
-        if (active) setLoading(false);
+        if (active && !isNativeAuthCallbackInFlight()) {
+          setLoading(false);
+        }
       }).then((handle) => {
         if (active) browserFinishListener = handle;
         else void handle.remove();
@@ -189,12 +151,14 @@ function AuthPage() {
           Capacitor.isPluginAvailable('Browser') && Capacitor.isPluginAvailable('App');
 
         if (hasNativePlugins) {
+          // Route through the HTTPS callback bridge (auth-callback.html) so Android Chrome
+          // Custom Tabs reliably hand the session back to the app via intent:// / nammaspot://.
           // Omit `prompt: 'select_account'` on native Android to avoid triggering
           // Google's extra passkey re-verification prompt inside Chrome Custom Tabs.
           const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-              redirectTo: NATIVE_CALLBACK_URL,
+              redirectTo: getNativeAuthRedirectUrl(),
               skipBrowserRedirect: true,
             },
           });
