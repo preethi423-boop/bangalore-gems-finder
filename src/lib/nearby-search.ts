@@ -1,5 +1,11 @@
 export type LatLng = { lat: number; lng: number };
 
+export type LocationErrorCode =
+  | "geo-unsupported"
+  | "geo-denied"
+  | "geo-unavailable"
+  | "geo-timeout";
+
 export type NearbyPlaceResult = {
   id: string;
   name: string;
@@ -28,25 +34,69 @@ export function parseNearbyQuery(rawQuery: string): {
   return { isNearby, cleanedQuery };
 }
 
-export function getUserLocation(timeoutMs = 8000): Promise<LatLng | null> {
-  if (typeof navigator === "undefined" || !navigator.geolocation) {
-    return Promise.resolve(null);
-  }
-  return new Promise((resolve) => {
+function getPositionOnce(options: PositionOptions): Promise<LatLng> {
+  return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
       (pos) =>
         resolve({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
         }),
-      () => resolve(null),
-      {
-        enableHighAccuracy: true,
-        timeout: timeoutMs,
-        maximumAge: 60_000,
-      }
+      (err) => reject(err),
+      options,
     );
   });
+}
+
+function mapGeoErrorCode(err: unknown): LocationErrorCode {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? Number((err as { code?: unknown }).code)
+      : NaN;
+  if (code === 1) return "geo-denied";
+  if (code === 3) return "geo-timeout";
+  return "geo-unavailable";
+}
+
+/**
+ * Fetches the user's current position with a fresh-cache window and automatic fallback
+ * from high-accuracy GPS to low-accuracy (Wi-Fi/cell/approximate) on timeout or
+ * unavailable errors, which is common indoors or when Android grants Approximate location.
+ */
+export async function requestCurrentLocation(timeoutMs = 10_000): Promise<LatLng> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    throw new Error("geo-unsupported");
+  }
+
+  try {
+    return await getPositionOnce({
+      enableHighAccuracy: true,
+      timeout: timeoutMs,
+      maximumAge: 60_000,
+    });
+  } catch (primaryErr) {
+    if (mapGeoErrorCode(primaryErr) === "geo-denied") {
+      throw new Error("geo-denied");
+    }
+
+    try {
+      return await getPositionOnce({
+        enableHighAccuracy: false,
+        timeout: Math.max(timeoutMs, 15_000),
+        maximumAge: 300_000,
+      });
+    } catch (fallbackErr) {
+      throw new Error(mapGeoErrorCode(fallbackErr));
+    }
+  }
+}
+
+export async function getUserLocation(timeoutMs = 8000): Promise<LatLng | null> {
+  try {
+    return await requestCurrentLocation(timeoutMs);
+  } catch {
+    return null;
+  }
 }
 
 export async function searchPlacesWithLocation(params: {
