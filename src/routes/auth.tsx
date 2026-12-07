@@ -1,12 +1,17 @@
 // Google-only authentication route for Namma Spot.
 // Supports both Web OAuth redirects and Capacitor Android deep-link return
-// (Chrome Custom Tab -> https://godinexus.com/auth-callback.html -> nammaspot://auth-callback).
+// (Chrome Custom Tab -> https://godinexus.com/auth-callback.html -> nammaspot://auth-callback)
+// and requires acceptance of Godinexus Team Terms & Disclaimer before login.
 
 import { useEffect, useState } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import {
+  LoginTermsCompliance,
+  recordTermsAcceptance,
+} from '@/components/LoginTermsCompliance';
 import { supabase } from '@/integrations/supabase/client';
 import { safeAuthReturn } from '@/lib/auth-return';
 import { getDeviceInfo } from '@/lib/device-id';
@@ -34,6 +39,7 @@ function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
   const [loading, setLoading] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const returnTo = search.returnTo ?? '/';
@@ -141,6 +147,12 @@ function AuthPage() {
   }, [navigate, returnTo, search.place]);
 
   async function handleGoogleSignIn() {
+    if (!acceptedTerms) {
+      setError('Please accept the Terms & Conditions and Data Disclaimer before signing in.');
+      return;
+    }
+
+    recordTermsAcceptance();
     setError(null);
     setLoading(true);
     try {
@@ -200,12 +212,13 @@ function AuthPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 py-12 text-slate-100">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
-        <div className="mb-6 text-center">
+    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 py-8 text-slate-100">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl sm:p-8">
+        <div className="mb-5 text-center">
           <h1 className="text-2xl font-bold tracking-tight text-white">Sign in to Namma Spot</h1>
           <p className="mt-2 text-sm text-slate-400">
-            Use your Google account to continue. Direct email and password login is disabled.
+            Accept the terms below and use your Google account to continue. Direct email and
+            password login is disabled.
           </p>
         </div>
 
@@ -215,11 +228,22 @@ function AuthPage() {
           </div>
         )}
 
+        <LoginTermsCompliance
+          accepted={acceptedTerms}
+          onAcceptedChange={(next) => {
+            setAcceptedTerms(next);
+            if (next && error?.includes('Terms')) {
+              setError(null);
+            }
+          }}
+          disabled={loading}
+        />
+
         <button
           type="button"
           onClick={handleGoogleSignIn}
-          disabled={loading}
-          className="flex w-full items-center justify-center gap-3 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={loading || !acceptedTerms}
+          className="flex w-full items-center justify-center gap-3 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -241,6 +265,12 @@ function AuthPage() {
           </svg>
           {loading ? 'Redirecting to Google...' : 'Continue with Google'}
         </button>
+
+        {!acceptedTerms && (
+          <p className="mt-2 text-center text-xs text-slate-400">
+            Please tick the checkbox above to enable Google sign-in.
+          </p>
+        )}
 
         <div className="mt-6 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-100">
           <p className="font-semibold text-amber-200">Single-device subscription policy</p>
