@@ -56,6 +56,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { explorationSignal } from "@/lib/access-session";
 import {
   inferMarkerKind,
+  requestCurrentLocation,
   searchPlacesWithLocation,
 } from "@/lib/nearby-search";
 
@@ -479,7 +480,7 @@ function Index() {
             : "No places found. Try another name.",
         );
       } else if (wasNearby && !usedCurrentLocation) {
-        setError("Location permission was unavailable—showing results near the current map area.");
+        setError("Current location is unavailable—showing results near the current map area.");
       } else {
         setError(null);
       }
@@ -517,15 +518,7 @@ function Index() {
     },
   });
 
-  const getMyLocation = () =>
-    new Promise<{ lat: number; lng: number }>((resolve, reject) => {
-      if (!navigator.geolocation) return reject(new Error("no-geo"));
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => reject(new Error("no-geo")),
-        { enableHighAccuracy: true, timeout: 10000 },
-      );
-    });
+  const getMyLocation = () => requestCurrentLocation(10_000);
 
   const routeError = (e: Error) =>
     setError(
@@ -533,11 +526,17 @@ function Index() {
         ? getUserKey() && isMapsKeyRejected()
           ? "Your saved Google API key isn't working (check its billing in Google Cloud), so routing is unavailable."
           : "Routing is unavailable right now."
-        : e.message === "no-geo"
-          ? "Location permission is needed to build a route."
-          : e.message === "no-ev-station"
-            ? "No car charging station found within the selected range. Refresh nearby places or choose a larger range."
-          : "Could not build a route right now.",
+        : e.message === "geo-denied" || e.message === "no-geo"
+          ? "Location permission is needed to build a route. Please allow Location access in your app settings and try again."
+          : e.message === "geo-timeout"
+            ? "Timed out getting your location. Turn on GPS/Location Services and try again."
+            : e.message === "geo-unavailable"
+              ? "Unable to get your current location. Make sure your device's Location/GPS is turned on and try again."
+              : e.message === "geo-unsupported"
+                ? "Location services are not supported on this device."
+                : e.message === "no-ev-station"
+                  ? "No car charging station found within the selected range. Refresh nearby places or choose a larger range."
+                  : "Could not build a route right now.",
     );
 
   const routeMutation = useMutation({
