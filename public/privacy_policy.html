@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Namma Spot (godinexus.com)</title>
+  <meta name="description" content="Privacy Policy for Namma Spot (app.lovable.nammaspot) and godinexus.com. Learn how we collect, use, share, protect, and delete your data." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://godinexus.com/privacy-policy.html" />
+  <!--
+    BEFORE DEPLOYING TO godinexus.com:
+    Search for "TODO" (highlighted on screen in amber) and replace these placeholders,
+    then remove the class="todo" span wrapper around your real values:
+      1. [Developer / Legal Entity Name] — must match your Google Play developer listing name
+      2. [Grievance Officer Name] — contact person for privacy & DPDP queries
+      3. [Registered Business Address, Bengaluru, Karnataka, India] — physical postal address
+      4. Check Section 9 (In-App Deletion Path) and update the menu path to match your live app.
+  -->
+  <style>
+    :root {
+      --navy: #0f2438;
+      --navy-mid: #1a3752;
+      --teal: #0d7a7e;
+      --teal-soft: #e6f4f4;
+      --gold: #c99a2e;
+      --gold-soft: #fdf6e3;
+      --gold-border: #e9cf89;
+      --text: #1e293b;
+      --text-muted: #475569;
+      --text-light: #64748b;
+      --bg: #f4f7f9;
+      --surface: #ffffff;
+      --border: #dde4ec;
+      --radius: 12px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.7;
+      color: var(--text);
+      background-color: var(--bg);
+    }
+
+    /* Top bar */
+    .topbar {
+      background: var(--navy);
+      color: #ffffff;
+      border-bottom: 3px solid var(--gold);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-inner {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: 0.01em;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+
+    .brand small {
+      display: block;
+      font-weight: 400;
+      font-size: 0.72rem;
+      color: #cbd5e1;
+      line-height: 1.1;
+    }
+
+    .back-link {
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      padding: 6px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: 999px;
+      transition: background 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .back-link:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, var(--navy) 0%, var(--navy-mid) 65%, #115359 100%);
+      color: #ffffff;
+      padding: 44px 20px 56px;
+    }
+
+    .hero-inner {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(201, 154, 46, 0.2);
+      color: #f6df9d;
+      border: 1px solid rgba(201, 154, 46, 0.45);
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(1.85rem, 4vw, 2.5rem);
+      line-height: 1.2;
+      font-weight: 800;
+    }
+
+    .hero-subtitle {
+      margin: 0 0 20px;
+      font-size: 1.02rem;
+      color: #d7e3ee;
+      max-width: 68ch;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 22px;
+      font-size: 0.86rem;
+      color: #cbd5e1;
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+      padding-top: 14px;
+    }
+
+    .meta-strip strong {
+      color: #ffffff;
+    }
+
+    /* Layout */
+    .page-wrap {
+      max-width: 920px;
+      margin: -26px auto 56px;
+      padding: 0 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 6px 24px rgba(15, 36, 56, 0.06);
+      padding: 36px 40px;
+    }
+
+    /* Notice strip */
+    .summary-box {
+      background: var(--teal-soft);
+      border-left: 4px solid var(--teal);
+      border-radius: 0 8px 8px 0;
+      padding: 16px 20px;
+      margin-bottom: 28px;
+      font-size: 0.94rem;
+      color: #0e3a3c;
+    }
+
+    .summary-box strong {
+      color: var(--navy);
+    }
+
+    /* TOC */
+    .toc {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+      margin-bottom: 34px;
+    }
+
+    .toc-title {
+      margin: 0 0 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-light);
+    }
+
+    .toc ol {
+      margin: 0;
+      padding-left: 20px;
+      columns: 2;
+      column-gap: 28px;
+      font-size: 0.92rem;
+    }
+
+    .toc li {
+      margin-bottom: 6px;
+      break-inside: avoid;
+    }
+
+    .toc a {
+      color: var(--navy-mid);
+      text-decoration: none;
+    }
+
+    .toc a:hover {
+      color: var(--teal);
+      text-decoration: underline;
+    }
+
+    /* Sections */
+    section {
+      padding-top: 26px;
+      margin-top: 26px;
+      border-top: 1px solid var(--border);
+      scroll-margin-top: 76px;
+    }
+
+    section:first-of-type {
+      border-top: none;
+      margin-top: 0;
+      padding-top: 0;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 1.32rem;
+      line-height: 1.3;
+      color: var(--navy);
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    h2 .sec-num {
+      color: var(--teal);
+      font-size: 0.95rem;
+      font-weight: 700;
+      min-width: 24px;
+    }
+
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 1.03rem;
+      color: var(--navy-mid);
+    }
+
+    p {
+      margin: 0 0 13px;
+      color: var(--text);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul, ol {
+      margin: 8px 0 14px;
+      padding-left: 22px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    a {
+      color: var(--teal);
+      text-underline-offset: 2px;
+    }
+
+    a:hover {
+      color: var(--navy);
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--navy);
+    }
+
+    /* Placeholder highlight for items user must fill in */
+    .todo {
+      background: var(--gold-soft);
+      border: 1px dashed var(--gold);
+      color: #6b4e09;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 0.94em;
+    }
+
+    /* Responsive tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      min-width: 560px;
+    }
+
+    thead th {
+      background: var(--navy);
+      color: #ffffff;
+      text-align: left;
+      font-weight: 600;
+      padding: 11px 14px;
+      font-size: 0.84rem;
+      letter-spacing: 0.02em;
+    }
+
+    tbody td {
+      padding: 11px 14px;
+      border-top: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--text);
+    }
+
+    tbody tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+
+    /* Callout cards */
+    .callout {
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      border-left: 4px solid var(--gold);
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin: 14px 0;
+      font-size: 0.93rem;
+      color: #4a3706;
+    }
+
+    .contact-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .contact-item {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 0.92rem;
+    }
+
+    .contact-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-light);
+      margin-bottom: 4px;
+    }
+
+    /* Footer */
+    footer {
+      max-width: 920px;
+      margin: 22px auto 0;
+      padding: 0 20px;
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--text-light);
+    }
+
+    footer a {
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 720px) {
+      .card {
+        padding: 24px 20px;
+      }
+
+      .toc ol {
+        columns: 1;
+      }
+
+      .hero {
+        padding: 32px 20px 48px;
+      }
+    }
+
+    @media print {
+      .topbar, .back-link {
+        display: none;
+      }
+      body {
+        background: #ffffff;
+        font-size: 11pt;
+      }
+      .hero {
+        background: #ffffff;
+        color: var(--navy);
+        padding: 0 0 16px;
+        border-bottom: 2px solid var(--navy);
+      }
+      .hero-subtitle, .meta-strip, .meta-strip strong {
+        color: var(--text);
+      }
+      .badge {
+        border-color: var(--navy);
+        color: var(--navy);
+      }
+      .page-wrap {
+        margin: 16px 0 0;
+        padding: 0;
+      }
+      .card {
+        border: none;
+        box-shadow: none;
+        padding: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="https://godinexus.com">
+        <svg class="brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <circle cx="16" cy="16" r="15" fill="#109195" fill-opacity="0.22" stroke="#C99A2E" stroke-width="1.5" />
+          <path d="M16 7.5C12.41 7.5 9.5 10.41 9.5 14C9.5 18.88 16 24.5 16 24.5C16 24.5 22.5 18.88 22.5 14C22.5 10.41 19.59 7.5 16 7.5Z" fill="#0D7A7E" stroke="#FFFFFF" stroke-width="1.4" />
+          <circle cx="16" cy="13.8" r="2.6" fill="#F6DF9D" />
+        </svg>
+        <span>
+          Namma Spot
+          <small>godinexus.com</small>
+        </span>
+      </a>
+      <a class="back-link" href="https://godinexus.com">&larr; Back to App</a>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="hero-inner">
+      <span class="badge">Legal &amp; Privacy</span>
+      <h1>Privacy Policy</h1>
+      <p class="hero-subtitle">
+        How <strong>Namma Spot</strong> (Android app and web application at <strong>godinexus.com</strong>) collects, uses, shares, safeguards, and deletes your personal data.
+      </p>
+      <div class="meta-strip">
+        <span><strong>Effective Date:</strong> December 7, 2026</span>
+        <span><strong>Last Updated:</strong> December 7, 2026</span>
+        <span><strong>App ID:</strong> <code>app.lovable.nammaspot</code></span>
+        <span><strong>Contact:</strong> discover@godinexus.com</span>
+      </div>
+    </div>
+  </div>
+
+  <main class="page-wrap">
+    <article class="card">
+
+      <div class="summary-box">
+        <strong>At a glance:</strong> Namma Spot collects only the data needed to sign you in, display nearby places and routes (including parking, EV charging stations, street food, and attractions), protect single-account device access, and process optional subscriptions. <strong>We do not sell your personal data</strong> and do not run third-party behavioral advertising SDKs.
+      </div>
+
+      <nav class="toc" aria-label="Table of Contents">
+        <p class="toc-title">Contents</p>
+        <ol>
+          <li><a href="#scope">Overview &amp; Scope</a></li>
+          <li><a href="#data-collected">Personal Data We Collect &amp; Purposes</a></li>
+          <li><a href="#permissions">Device Permissions &amp; External Navigation</a></li>
+          <li><a href="#how-we-use">How We Use Your Data</a></li>
+          <li><a href="#third-parties">Third-Party Service Providers &amp; Sharing</a></li>
+          <li><a href="#cookies">Cookies &amp; Local Storage</a></li>
+          <li><a href="#security">Data Security</a></li>
+          <li><a href="#retention">Data Retention</a></li>
+          <li><a href="#deletion">Account &amp; Data Deletion</a></li>
+          <li><a href="#rights">Your Rights (India DPDP Act, 2023)</a></li>
+          <li><a href="#children">Children&rsquo;s Privacy</a></li>
+          <li><a href="#changes">Changes to This Privacy Policy</a></li>
+          <li><a href="#contact">Contact &amp; Grievance Redressal</a></li>
+        </ol>
+      </nav>
+
+      <!-- 1 -->
+      <section id="scope">
+        <h2><span class="sec-num">1.</span> Overview &amp; Scope</h2>
+        <p>
+          This Privacy Policy describes how <span class="todo">[TODO: Developer / Legal Entity Name]</span> (&ldquo;we,&rdquo; &ldquo;our,&rdquo; or &ldquo;us&rdquo;) handles personal data when you visit or use the website <a href="https://godinexus.com">https://godinexus.com</a> and the <strong>Namma Spot</strong> Android mobile application (Google Play package name: <code>app.lovable.nammaspot</code>) (collectively, the &ldquo;Service&rdquo;).
+        </p>
+        <p>
+          By accessing or using the Service, you acknowledge that you have read this Privacy Policy. Where consent is required under applicable law—including India&rsquo;s Digital Personal Data Protection Act, 2023 (&ldquo;DPDP Act&rdquo;) and the DPDP Rules, 2025—we ask for your clear, affirmative consent before processing your personal data. You may withdraw consent at any time as explained in <a href="#rights">Section 10</a>.
+        </p>
+      </section>
+
+      <!-- 2 -->
+      <section id="data-collected">
+        <h2><span class="sec-num">2.</span> Personal Data We Collect &amp; Purposes</h2>
+        <p>
+          We collect specific categories of information directly from you, through your chosen sign-in provider, or automatically when you interact with core features of the Service:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Data Category</th>
+                <th>Specific Data Collected</th>
+                <th>How Collected</th>
+                <th>Specific Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Account &amp; Profile Info</strong></td>
+                <td>Email address, username, display name, profile photo URL (if using Google Sign-In), and hashed authentication credentials.</td>
+                <td>Provided during sign-up or shared via Google OAuth when you choose &ldquo;Sign in with Google.&rdquo;</td>
+                <td>Creating and authenticating your account, signing you in on web and Android, and providing customer support.</td>
+              </tr>
+              <tr>
+                <td><strong>Location Data</strong><br /><small style="color:#64748b;">(Optional, Foreground Only)</small></td>
+                <td>Approximate or precise device coordinates (latitude and longitude).</td>
+                <td>Requested only when you grant OS/browser location permission and use nearby search or routing features.</td>
+                <td>Finding places within your selected radius (5 / 10 / 25 km), parking, EV charging points, and generating &ldquo;Route from my location&rdquo; directions.</td>
+              </tr>
+              <tr>
+                <td><strong>Search &amp; Route Queries</strong></td>
+                <td>Place names, destination addresses, category filters (e.g., temples, waterfalls, EV stations, parking, street food), and multi-stop tour stops.</td>
+                <td>Entered by you inside the search bar or tour/route planner.</td>
+                <td>Returning relevant map listings, ratings, reviews, EV stop calculations, estimated fares, and route polylines via Google Maps Platform.</td>
+              </tr>
+              <tr>
+                <td><strong>Subscription &amp; Billing Records</strong></td>
+                <td>Selected plan, payment reference/order ID, promo code used, free trial status, and subscription validity timestamps.</td>
+                <td>Generated when you subscribe or redeem a promo code via Razorpay checkout.</td>
+                <td>Activating and managing subscription access, applying discounts, verifying payments, and meeting tax/accounting obligations. <em>We do not see or store your full card number, CVV, bank password, or UPI PIN.</em></td>
+              </tr>
+              <tr>
+                <td><strong>Device &amp; Access Data</strong></td>
+                <td>App-generated device identifier/token, IP address, device model, OS/browser version, and server request timestamps.</td>
+                <td>Collected automatically by our backend and hosting server.</td>
+                <td>Enforcing device-binding access security, preventing unauthorized account sharing or abuse, and troubleshooting errors.</td>
+              </tr>
+              <tr>
+                <td><strong>Support Communications</strong></td>
+                <td>Your email address and any details or screenshots you voluntarily include in support messages.</td>
+                <td>When you email <code>discover@godinexus.com</code>.</td>
+                <td>Responding to your questions, deletion requests, billing issues, and feedback.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3 -->
+      <section id="permissions">
+        <h2><span class="sec-num">3.</span> Device Permissions &amp; External Navigation</h2>
+        <ul>
+          <li><strong>Location (Fine / Coarse — Foreground Only):</strong> Used strictly while the app is open and only when you tap location-based features such as &ldquo;Route from my location&rdquo; or nearby filtering. <strong>Namma Spot does not track your location in the background.</strong> You can deny or revoke location permission at any time in your Android device settings or browser settings and still search places manually.</li>
+          <li><strong>Internet / Network State:</strong> Required to load maps, place results, ratings, authentication, and subscription status.</li>
+          <li><strong>Turn-by-Turn Navigation Handoff:</strong> Tapping <strong>Start</strong>, <strong>Drive to hotel</strong>, or similar navigation buttons opens the external <strong>Google Maps</strong> app (or browser page) with your chosen route waypoints. Once you leave Namma Spot, your use of Google Maps is governed by Google&rsquo;s own terms and privacy policy.</li>
+          <li><strong>Deep Links / App Redirects:</strong> Used solely to complete secure Google OAuth sign-in callbacks back into the Android app.</li>
+        </ul>
+      </section>
+
+      <!-- 4 -->
+      <section id="how-we-use">
+        <h2><span class="sec-num">4.</span> How We Use Your Data</h2>
+        <p>We process personal data solely for the specific, lawful purposes listed below:</p>
+        <ul>
+          <li>Delivering place discovery, ratings, parking availability, EV charging suggestions, and multi-stop tour and route planning.</li>
+          <li>Authenticating accounts, maintaining active sessions, and syncing your trial or paid subscription status.</li>
+          <li>Processing subscription transactions and promo code redemptions through our payment processor.</li>
+          <li>Maintaining security, enforcing device-access controls, preventing fraud, and diagnosing crashes or server issues.</li>
+          <li>Communicating essential service, account, security, or support notices (we do not send spam).</li>
+          <li>Complying with applicable laws, tax obligations, and lawful regulatory or court requests.</li>
+        </ul>
+        <p>
+          <strong>No Sale of Personal Data &amp; No Third-Party Ad Tracking:</strong> We do not sell, rent, or trade your personal data to data brokers or third parties, and we do not use your data for cross-app behavioral advertising.
+        </p>
+      </section>
+
+      <!-- 5 -->
+      <section id="third-parties">
+        <h2><span class="sec-num">5.</span> Third-Party Service Providers &amp; Sharing</h2>
+        <p>
+          We share personal data only with trusted infrastructure and service providers (&ldquo;Data Processors&rdquo;) strictly to operate Namma Spot, each bound by confidentiality and security obligations:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th>Role in Namma Spot</th>
+                <th>Data Shared / Processed</th>
+                <th>Privacy Policy</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Supabase</strong></td>
+                <td>Authentication &amp; managed database backend</td>
+                <td>Account email, user ID, auth session tokens, subscription &amp; device-access records</td>
+                <td><a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer">supabase.com/privacy</a></td>
+              </tr>
+              <tr>
+                <td><strong>Google LLC</strong><br /><small style="color:#64748b;">Google Maps Platform &amp; Google OAuth</small></td>
+                <td>Interactive maps, Places search, Routes API, and optional Google Sign-In</td>
+                <td>Search queries, route coordinates, approximate/precise location (when used), Google account basic profile (if using Google Sign-In)</td>
+                <td><a href="https://policies.google.com/privacy?hl=en-US" target="_blank" rel="noopener noreferrer">policies.google.com/privacy</a></td>
+              </tr>
+              <tr>
+                <td><strong>Razorpay</strong></td>
+                <td>Payment gateway &amp; subscription checkout</td>
+                <td>Name, email, phone (if entered during checkout), payment method details, transaction IDs, device/fraud-prevention signals</td>
+                <td><a href="https://razorpay.com/privacy-policy/" target="_blank" rel="noopener noreferrer">razorpay.com/privacy-policy</a></td>
+              </tr>
+              <tr>
+                <td><strong>Hostinger</strong></td>
+                <td>Web &amp; Node application hosting</td>
+                <td>Standard HTTP access logs (IP address, request URL, user agent, timestamp)</td>
+                <td><a href="https://www.hostinger.com/in/legal/privacy-policy" target="_blank" rel="noopener noreferrer">hostinger.com/in/legal/privacy-policy</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>
+          <strong>Google Maps Notice:</strong> By using map and location features inside Namma Spot, you are also bound by the <a href="https://www.google.com/help/terms_maps/" target="_blank" rel="noopener noreferrer">Google Maps/Google Earth Additional Terms of Service</a> and the <a href="https://policies.google.com/privacy?hl=en-US" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.
+        </p>
+        <p>
+          We may also disclose personal information if required to do so by law, regulation, legal process, or enforceable governmental request; to investigate or prevent fraud, security threats, or technical abuse; or in connection with a merger, acquisition, or asset transfer (with notice posted on this page).
+        </p>
+      </section>
+
+      <!-- 6 -->
+      <section id="cookies">
+        <h2><span class="sec-num">6.</span> Cookies &amp; Local Storage</h2>
+        <p>
+          The website and Android app (which displays the web application via Capacitor WebView) use essential cookies and browser local storage to:
+        </p>
+        <ul>
+          <li>Keep you securely signed in between page loads (authentication session tokens).</li>
+          <li>Verify authorized device access.</li>
+          <li>Remember basic interface preferences (such as selected search radius or filters).</li>
+        </ul>
+        <p>
+          We do not use third-party advertising cookies. You can clear cookies and site data at any time through your browser settings or Android app storage settings, though doing so will sign you out.
+        </p>
+      </section>
+
+      <!-- 7 -->
+      <section id="security">
+        <h2><span class="sec-num">7.</span> Data Security</h2>
+        <p>
+          We implement reasonable technical and organizational safeguards designed to protect personal data against unauthorized access, alteration, disclosure, or loss, including:
+        </p>
+        <ul>
+          <li><strong>Encryption in transit:</strong> All traffic between your device, <code>godinexus.com</code>, Supabase, Google APIs, and Razorpay is encrypted using modern HTTPS / TLS.</li>
+          <li><strong>Secure authentication:</strong> Passwords are never stored in plain text; OAuth callbacks use signed tokens and secure redirect validation.</li>
+          <li><strong>Access controls:</strong> Administrative database and subscriber management dashboards are restricted to authorized admin accounts with role verification.</li>
+          <li><strong>PCI-compliant payments:</strong> Sensitive payment details are handled directly by Razorpay&rsquo;s secure checkout rather than our application servers.</li>
+        </ul>
+        <p>
+          No method of electronic transmission or storage is 100% secure. If you suspect unauthorized access to your account, contact us immediately at <a href="mailto:discover@godinexus.com">discover@godinexus.com</a>.
+        </p>
+      </section>
+
+      <!-- 8 -->
+      <section id="retention">
+        <h2><span class="sec-num">8.</span> Data Retention</h2>
+        <ul>
+          <li><strong>Account &amp; Profile Data:</strong> Retained for as long as your account remains active so we can provide the Service.</li>
+          <li><strong>Location Coordinates &amp; Search Queries:</strong> Processed in real time to fulfill your map/route request and not stored as a continuous personal movement history on our servers.</li>
+          <li><strong>Subscription &amp; Payment Records:</strong> Transaction IDs, plan records, and invoices are retained for the period required under applicable Indian tax, GST, accounting, and financial regulations (even after account deletion).</li>
+          <li><strong>Server &amp; Security Logs:</strong> Retained for a limited operational period for troubleshooting, security monitoring, and fraud prevention, then automatically rotated or deleted.</li>
+          <li><strong>Support Emails:</strong> Retained as long as needed to resolve your inquiry and maintain compliance records.</li>
+        </ul>
+      </section>
+
+      <!-- 9 -->
+      <section id="deletion">
+        <h2><span class="sec-num">9.</span> Account &amp; Data Deletion</h2>
+        <p>
+          You may request permanent deletion of your <strong>Namma Spot</strong> account and associated personal data at any time, whether or not you still have the app installed:
+        </p>
+        <ul>
+          <li><strong>By Email (Web / Without App):</strong> Send an email from your registered email address to <a href="mailto:discover@godinexus.com?subject=Namma%20Spot%20Account%20Deletion%20Request">discover@godinexus.com</a> with the subject line <code>Namma Spot Account Deletion Request</code> and include your registered email or username.</li>
+          <li><strong>In-App Path:</strong> <span class="todo">[TODO: Confirm exact in-app path, e.g., Open Namma Spot &rarr; Account / Profile &rarr; Delete Account and confirm]</span></li>
+        </ul>
+        <div class="callout">
+          <strong>What happens when you request deletion:</strong>
+          <ul style="margin:6px 0 0;">
+            <li>We verify account ownership via email and permanently delete your authentication account, profile details, and device-binding records within <strong>30 days</strong> of verification.</li>
+            <li>Active paid subscriptions should be cancelled prior to deleting your account; deletion does not automatically trigger refunds for prior billing periods unless required by law.</li>
+            <li>Minimum billing/payment transaction references (amount, date, Razorpay transaction ID) may be retained solely as required by applicable Indian tax and accounting laws, fraud prevention, or legal disputes.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 10 -->
+      <section id="rights">
+        <h2><span class="sec-num">10.</span> Your Rights (India DPDP Act, 2023)</h2>
+        <p>
+          Under India&rsquo;s Digital Personal Data Protection Act, 2023 (and where similar rights apply under your local privacy laws), you have the right to:
+        </p>
+        <ul>
+          <li><strong>Access / Information:</strong> Request a summary of the personal data we hold about you, how it is processed, and the identities of service providers with whom it has been shared.</li>
+          <li><strong>Correction &amp; Updating:</strong> Request correction of inaccurate, misleading, or incomplete personal data.</li>
+          <li><strong>Erasure:</strong> Request deletion of your personal data when it is no longer necessary for the purpose collected or when you withdraw consent (subject to legal retention requirements).</li>
+          <li><strong>Withdraw Consent:</strong> Withdraw previously given consent at any time (for example, by turning off device location permissions or requesting account deletion). Withdrawing consent is as simple as granting it, though some features may no longer function without the required data.</li>
+          <li><strong>Grievance Redressal:</strong> Raise any privacy concern or complaint directly with our Grievance Officer listed in <a href="#contact">Section 13</a>. If unresolved, you have the right to escalate to the Data Protection Board of India once operational for complaints under applicable rules.</li>
+          <li><strong>Nominate:</strong> Nominate another individual to exercise your DPDP rights on your behalf in the event of death or incapacity.</li>
+        </ul>
+        <p>
+          To exercise any of these rights, email <a href="mailto:discover@godinexus.com">discover@godinexus.com</a>. We will verify your identity before fulfilling your request and respond within a reasonable timeframe as required by law (typically within 30 days).
+        </p>
+      </section>
+
+      <!-- 11 -->
+      <section id="children">
+        <h2><span class="sec-num">11.</span> Children&rsquo;s Privacy</h2>
+        <p>
+          Namma Spot is a general-audience travel and local discovery tool and is not directed to children. Under India&rsquo;s DPDP Act, individuals under 18 years of age should use the Service only with verifiable parental or guardian consent (and we do not knowingly collect personal data from children under 13 anywhere without parental consent).
+        </p>
+        <p>
+          If you are a parent or guardian and believe your child has provided personal data to us without consent, please contact <a href="mailto:discover@godinexus.com">discover@godinexus.com</a> and we will promptly delete the data.
+        </p>
+      </section>
+
+      <!-- 12 -->
+      <section id="changes">
+        <h2><span class="sec-num">12.</span> Changes to This Privacy Policy</h2>
+        <p>
+          We may update this Privacy Policy from time to time to reflect changes in our app features, service providers, or legal requirements. When we make updates, we will revise the &ldquo;Last Updated&rdquo; date at the top of this page. For material changes affecting how we process your personal data, we will provide prominent notice inside the app, on <code>godinexus.com</code>, or by email where appropriate.
+        </p>
+      </section>
+
+      <!-- 13 -->
+      <section id="contact">
+        <h2><span class="sec-num">13.</span> Contact &amp; Grievance Redressal</h2>
+        <p>
+          If you have any questions about this Privacy Policy, your personal data, or wish to file a privacy grievance, please contact:
+        </p>
+
+        <div class="contact-grid">
+          <div class="contact-item">
+            <div class="contact-label">Data Fiduciary / Developer</div>
+            <div><span class="todo">[TODO: Developer / Legal Entity Name]</span><br />Namma Spot (<code>app.lovable.nammaspot</code>)</div>
+          </div>
+          <div class="contact-item">
+            <div class="contact-label">Grievance Officer</div>
+            <div><span class="todo">[TODO: Grievance Officer Name]</span><br /><a href="mailto:discover@godinexus.com">discover@godinexus.com</a></div>
+          </div>
+          <div class="contact-item">
+            <div class="contact-label">Postal Address</div>
+            <div><span class="todo">[TODO: Registered Business Address, Bengaluru, Karnataka, India]</span></div>
+          </div>
+          <div class="contact-item">
+            <div class="contact-label">Website &amp; Support</div>
+            <div><a href="https://godinexus.com">https://godinexus.com</a><br />Email: <a href="mailto:discover@godinexus.com">discover@godinexus.com</a></div>
+          </div>
+        </div>
+      </section>
+
+    </article>
+  </main>
+
+  <footer>
+    <p>&copy; 2026 Namma Spot &middot; <a href="https://godinexus.com">godinexus.com</a> &middot; <a href="mailto:discover@godinexus.com">discover@godinexus.com</a></p>
+  </footer>
+
+</body>
+</html>
