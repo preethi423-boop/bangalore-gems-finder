@@ -923,7 +923,7 @@ function Index() {
       <header className={`pointer-events-none relative z-10 px-4 pt-4 ${fullMap ? "hidden" : ""}`}>
         <div ref={searchContainerRef} className="mx-auto w-full max-w-2xl">
           <h1 className="mb-2 px-1 text-sm font-semibold tracking-wide text-foreground drop-shadow">
-            Namma Spot · Bengaluru & around
+            Namma Spot · Across India
           </h1>
           <div className="pointer-events-auto flex items-center gap-2"><form
             onSubmit={(e) => {
