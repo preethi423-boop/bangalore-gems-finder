@@ -119,7 +119,6 @@ const GROUP_ICON: Record<string, typeof Car> = {
   evbike: Bike,
 };
 
-const QUICK = ["Lalbagh", "MG Road", "Nandi Hills", "VV Puram Food Street", "Cubbon Park"];
 const RANGES: number[] = [5, 10, 25];
 
 const EXPLICIT_NEAR_ME_RE = /\b(near\s*me|nearby|around\s*me|close\s*to\s*me|nearest|closest)\b/i;
@@ -1818,7 +1817,7 @@ function Index() {
             </div>
           ) : null}
 
-          <div className="pointer-events-auto mt-2 flex flex-wrap gap-1.5">
+          <div className="pointer-events-auto mt-2 flex flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:shrink-0 [&>button]:whitespace-nowrap [&>button]:px-2 [&>button]:text-[11px] sm:gap-1.5 sm:[&>button]:px-3 sm:[&>button]:text-xs">
             <FavoritesSheet onOpenPlace={selectById} version={favVersion} />
             <button
               type="button"
@@ -1834,27 +1833,27 @@ function Index() {
                 }
               }}
               aria-pressed={nearMeMode}
-              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs backdrop-blur transition ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] backdrop-blur transition sm:px-3 sm:text-xs ${
                 nearMeMode
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border bg-card/90 text-muted-foreground hover:border-primary/50 hover:text-foreground"
               }`}
             >
-              <LocateFixed className="size-3.5" /> Near me
+              <LocateFixed className="size-3 sm:size-3.5" /> Near me
             </button>
             <div
               role="group"
               aria-label="Search range"
-              className="flex items-center gap-1 rounded-full border border-border bg-card/90 px-1.5 py-1 backdrop-blur"
+              className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-border bg-card/90 px-1 py-0.5 backdrop-blur sm:gap-1 sm:px-1.5 sm:py-1"
             >
-              <span className="pl-1 pr-0.5 text-[11px] text-muted-foreground">Range</span>
+              <span className="pl-1 pr-0.5 text-[10px] text-muted-foreground sm:text-[11px]">Range</span>
               {RANGES.map((km) => (
                 <button
                   key={km}
                   type="button"
                   onClick={() => changeRange(km)}
                   aria-pressed={rangeKm === km}
-                  className={`rounded-full px-2.5 py-0.5 text-xs transition ${
+                  className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] transition sm:px-2.5 sm:text-xs ${
                     rangeKm === km
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground"
@@ -1864,18 +1863,6 @@ function Index() {
                 </button>
               ))}
             </div>
-            {QUICK.map((q) => (
-              <button
-                key={q}
-                onClick={() => {
-                  setNearMeMode(false);
-                  runSearch(q, rangeKm, false);
-                }}
-                className="rounded-full border border-border bg-card/90 px-3 py-1 text-xs text-muted-foreground backdrop-blur transition hover:border-primary/50 hover:text-foreground"
-              >
-                {q}
-              </button>
-            ))}
           </div>
 
           {error ? (
