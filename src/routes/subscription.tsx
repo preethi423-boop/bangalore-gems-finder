@@ -8,7 +8,6 @@ import { formatTrialCountdown } from "@/lib/subscription";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, LogOut, Trash2 } from "lucide-react";
 import { SubscriptionPayments } from "@/components/SubscriptionPayments";
-import { AccountDeletionRequestForm } from "@/components/AccountDeletionRequestForm";
 
 export const Route = createFileRoute("/subscription")({
   head: () => ({ meta: [
@@ -83,33 +82,13 @@ function SubscriptionPage() {
       </div>
 
       {user && !isAdmin ? (
-        <section
-          aria-labelledby="account-deletion-heading"
-          className="mt-10 rounded-2xl border border-destructive/30 bg-card p-5 space-y-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="space-y-1">
-              <h2
-                id="account-deletion-heading"
-                className="flex items-center gap-2 text-base font-semibold text-foreground"
-              >
-                <Trash2 className="size-4 text-destructive" />
-                Delete account
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Want to close your Namma Spot account? Submit a deletion request below for admin
-                review.
-              </p>
-            </div>
-            <Link
-              to="/delete-account"
-              className="text-xs font-medium text-muted-foreground underline hover:text-foreground"
-            >
-              Open full page
+        <div className="mt-10 border-t border-border pt-6">
+          <Button asChild variant="destructive" size="sm">
+            <Link to="/delete-account">
+              <Trash2 className="size-4" /> Delete account
             </Link>
-          </div>
-          <AccountDeletionRequestForm userEmail={user.email} />
-        </section>
+          </Button>
+        </div>
       ) : null}
     </>}
   </div></main>;
