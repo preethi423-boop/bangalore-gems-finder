@@ -1,4 +1,4 @@
-package com.godinexus.nammaspot;
+package app.lovable.nammaspot;
 
 import com.getcapacitor.BridgeActivity;
 
