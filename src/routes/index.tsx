@@ -119,7 +119,6 @@ const GROUP_ICON: Record<string, typeof Car> = {
   evbike: Bike,
 };
 
-const QUICK = ["Lalbagh", "MG Road", "Nandi Hills", "VV Puram Food Street", "Cubbon Park"];
 const RANGES: number[] = [5, 10, 25];
 
 const EXPLICIT_NEAR_ME_RE = /\b(near\s*me|nearby|around\s*me|close\s*to\s*me|nearest|closest)\b/i;
@@ -1864,18 +1863,6 @@ function Index() {
                 </button>
               ))}
             </div>
-            {QUICK.map((q) => (
-              <button
-                key={q}
-                onClick={() => {
-                  setNearMeMode(false);
-                  runSearch(q, rangeKm, false);
-                }}
-                className="rounded-full border border-border bg-card/90 px-3 py-1 text-xs text-muted-foreground backdrop-blur transition hover:border-primary/50 hover:text-foreground"
-              >
-                {q}
-              </button>
-            ))}
           </div>
 
           {error ? (
