@@ -1,4 +1,4 @@
-package app.lovable.nammaspot;
+package com.godinexus.nammaspot;
 
 import android.Manifest;
 import android.content.pm.PackageManager;
