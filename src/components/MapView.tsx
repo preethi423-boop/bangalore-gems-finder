@@ -93,6 +93,12 @@ export function MapView({
   const line = useRef<any>(null);
   const poiRef = useRef(onPoiSelect);
   poiRef.current = onPoiSelect;
+  const markerClickRef = useRef(onMarkerClick);
+  markerClickRef.current = onMarkerClick;
+  const drawnSignatureRef = useRef("");
+  const latestMarkersRef = useRef<{ main?: PlaceLite | null; markers: MapMarker[] }>({ main, markers });
+  latestMarkersRef.current = { main, markers };
+  const [mapReady, setMapReady] = useState(false);
   const [satellite, setSatellite] = useState(false);
   const satelliteRef = useRef(satellite);
   satelliteRef.current = satellite;
@@ -130,6 +136,7 @@ export function MapView({
             }
           });
         }
+        setMapReady(true);
       })
       .catch((e) => {
         console.error(e);
@@ -195,11 +202,25 @@ export function MapView({
     return () => clearTimeout(raf);
   }, [threeD, center.lat, center.lng]);
 
+  const markersSignature = useMemo(() => {
+    const mainKey = main ? `main:${main.id}:${main.lat}:${main.lng}:${main.name}` : "";
+    const restKey = markers
+      .map((p) => `${p.id}:${p.lat}:${p.lng}:${p.kind ?? ""}:${p.name}`)
+      .join("|");
+    return `${mainKey}||${restKey}`;
+  }, [main, markers]);
+
   useEffect(() => {
-    if (!map.current || !window.google) return;
+    if (!mapReady || !map.current || !window.google) return;
+    if (drawnSignatureRef.current === markersSignature) return;
+    drawnSignatureRef.current = markersSignature;
     drawn.current.forEach((m) => m.setMap(null));
     drawn.current = [];
-    const all: MapMarker[] = [...(main ? [{ ...main, kind: "main" }] : []), ...markers];
+    const { main: currentMain, markers: currentMarkers } = latestMarkersRef.current;
+    const all: MapMarker[] = [
+      ...(currentMain ? [{ ...currentMain, kind: "main" }] : []),
+      ...currentMarkers,
+    ];
     all.forEach((p) => {
       const style = MARKER_STYLE[p.kind ?? ""] ?? { color: "#0f766e", glyph: "" };
       const isMain = p.kind === "main";
@@ -220,10 +241,10 @@ export function MapView({
           strokeWeight: 2,
         },
       });
-      marker.addListener("click", () => onMarkerClick?.(p));
+      marker.addListener("click", () => markerClickRef.current?.(p));
       drawn.current.push(marker);
     });
-  }, [main?.id, markers, onMarkerClick]);
+  }, [mapReady, markersSignature]);
 
   useEffect(() => {
     if (!map.current || !window.google?.maps?.geometry) return;
