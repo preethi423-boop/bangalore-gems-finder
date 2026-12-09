@@ -40,11 +40,16 @@ export function useSubscription(userId?: string, userCreatedAt?: string | null) 
         trial_started_at?: string | null;
         trial_ends_at?: string | null;
         subscription_ends_at?: string | null;
+        custom_trial_days?: number | null;
       } | null)
     | undefined;
   const isPaidUser = hasActivePaidSubscription(accessRow?.subscription_ends_at, currentNow);
   const bypassTrial = isAdmin || isPaidUser;
-  const trialDurationDays = query.data?.settings?.trial_duration_days ?? 2;
+  const globalTrialDurationDays = query.data?.settings?.trial_duration_days ?? 2;
+  const trialDurationDays =
+    typeof accessRow?.custom_trial_days === "number" && Number.isFinite(accessRow.custom_trial_days)
+      ? accessRow.custom_trial_days
+      : globalTrialDurationDays;
 
   // Anchor the free period to the user's first website login date
   const firstLoginAt =
