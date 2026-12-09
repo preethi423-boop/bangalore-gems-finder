@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export const NOTIFICATION_CATEGORIES = [
   "version_update",
@@ -54,13 +54,55 @@ export interface UserNotificationItem {
   isDismissed: boolean;
 }
 
-async function assertAdmin(supabase: any, userId: string) {
-  const { data, error } = await supabase.rpc("has_role", {
-    _user_id: userId,
+function toErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === "object" && "message" in err && typeof (err as any).message === "string") {
+    return (err as any).message;
+  }
+  return fallback;
+}
+
+async function resolveSessionUser(accessToken?: string | null) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as any;
+
+  let token = accessToken?.trim() || "";
+  if (!token) {
+    try {
+      const authHeader = getRequest()?.headers?.get("authorization") ?? "";
+      if (authHeader.startsWith("Bearer ")) {
+        token = authHeader.slice(7).trim();
+      }
+    } catch {
+      // Ignore missing request context
+    }
+  }
+
+  if (!token) {
+    throw new Error("Unauthorized: please sign in again.");
+  }
+
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
+  if (userErr || !userData?.user) {
+    throw new Error(userErr?.message || "Unauthorized: invalid session.");
+  }
+
+  return { supabaseAdmin, db, userId: userData.user.id };
+}
+
+async function resolveAdminSession(accessToken?: string | null) {
+  const ctx = await resolveSessionUser(accessToken);
+  const { data: isAdmin, error: roleErr } = await ctx.db.rpc("has_role", {
+    _user_id: ctx.userId,
     _role: "admin",
   });
-  if (error) throw error;
-  if (data !== true) throw new Error("Admin access required.");
+  if (roleErr) {
+    throw new Error(toErrorMessage(roleErr, "Failed to verify admin role."));
+  }
+  if (isAdmin !== true) {
+    throw new Error("Forbidden: admin access required.");
+  }
+  return ctx;
 }
 
 function normalizeOptionalUrl(value?: string | null): string | null {
@@ -78,12 +120,12 @@ function normalizeOptionalUrl(value?: string | null): string | null {
   throw new Error("Action URL must start with https://, http://, or /.");
 }
 
-export const adminListNotificationRecipients = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<NotificationRecipientOption[]> => {
-    await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+export const adminListNotificationRecipients = createServerFn({ method: "POST" })
+  .inputValidator((input?: { accessToken?: string }) => ({
+    accessToken: typeof input?.accessToken === "string" ? input.accessToken : undefined,
+  }))
+  .handler(async ({ data }): Promise<NotificationRecipientOption[]> => {
+    const { supabaseAdmin, db } = await resolveAdminSession(data?.accessToken);
 
     const allAuthUsers: Array<{
       id: string;
@@ -129,28 +171,32 @@ export const adminListNotificationRecipients = createServerFn({ method: "GET" })
     return recipients;
   });
 
-export const adminListNotifications = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<AdminNotificationRow[]> => {
-    await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+export const adminListNotifications = createServerFn({ method: "POST" })
+  .inputValidator((input?: { accessToken?: string }) => ({
+    accessToken: typeof input?.accessToken === "string" ? input.accessToken : undefined,
+  }))
+  .handler(async ({ data }): Promise<AdminNotificationRow[]> => {
+    const { db } = await resolveAdminSession(data?.accessToken);
 
-    const [{ data: rows, error }, { data: reads }] = await Promise.all([
-      db
-        .from("user_notifications")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200),
-      db.from("user_notification_reads").select("notification_id"),
-    ]);
+    const { data: rows, error } = await db
+      .from("user_notifications")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(200);
 
-    if (error) throw error;
+    if (error) {
+      throw new Error(toErrorMessage(error, "Could not load user_notifications table."));
+    }
 
     const readCounts = new Map<string, number>();
-    for (const r of reads ?? []) {
-      if (r.notification_id) {
-        readCounts.set(r.notification_id, (readCounts.get(r.notification_id) ?? 0) + 1);
+    const { data: reads, error: readsErr } = await db
+      .from("user_notification_reads")
+      .select("notification_id");
+    if (!readsErr && Array.isArray(reads)) {
+      for (const r of reads) {
+        if (r.notification_id) {
+          readCounts.set(r.notification_id, (readCounts.get(r.notification_id) ?? 0) + 1);
+        }
       }
     }
 
@@ -161,10 +207,10 @@ export const adminListNotifications = createServerFn({ method: "GET" })
   });
 
 export const adminCreateNotification = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z
       .object({
+        accessToken: z.string().optional(),
         title: z.string().trim().min(2, "Enter a notification title.").max(140),
         message: z.string().trim().min(3, "Enter a notification message.").max(2000),
         category: z.enum(NOTIFICATION_CATEGORIES).default("general"),
@@ -186,10 +232,8 @@ export const adminCreateNotification = createServerFn({ method: "POST" })
       })
       .parse(input),
   )
-  .handler(async ({ data, context }): Promise<AdminNotificationRow> => {
-    await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+  .handler(async ({ data }): Promise<AdminNotificationRow> => {
+    const { supabaseAdmin, db, userId } = await resolveAdminSession(data.accessToken);
 
     const normalizedUrl = normalizeOptionalUrl(data.actionUrl);
     const normalizedLabel = normalizedUrl
@@ -249,59 +293,66 @@ export const adminCreateNotification = createServerFn({ method: "POST" })
         action_label: normalizedLabel,
         is_active: true,
         expires_at: expiresAtIso,
-        created_by: context.userId,
+        created_by: userId,
       })
       .select("*")
       .single();
 
-    if (error) throw error;
+    if (error) {
+      throw new Error(toErrorMessage(error, "Could not save notification."));
+    }
     return { ...(inserted as any), readCount: 0 } as AdminNotificationRow;
   });
 
 export const adminToggleNotification = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z
       .object({
+        accessToken: z.string().optional(),
         id: z.string().uuid(),
         isActive: z.boolean(),
       })
       .parse(input),
   )
-  .handler(async ({ data, context }): Promise<{ id: string; is_active: boolean }> => {
-    await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+  .handler(async ({ data }): Promise<{ id: string; is_active: boolean }> => {
+    const { db } = await resolveAdminSession(data.accessToken);
 
     const { error } = await db
       .from("user_notifications")
       .update({ is_active: data.isActive, updated_at: new Date().toISOString() })
       .eq("id", data.id);
 
-    if (error) throw error;
+    if (error) {
+      throw new Error(toErrorMessage(error, "Could not update notification."));
+    }
     return { id: data.id, is_active: data.isActive };
   });
 
 export const adminDeleteNotification = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
-    z.object({ id: z.string().uuid() }).parse(input),
+    z
+      .object({
+        accessToken: z.string().optional(),
+        id: z.string().uuid(),
+      })
+      .parse(input),
   )
-  .handler(async ({ data, context }): Promise<{ deleted: true }> => {
-    await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+  .handler(async ({ data }): Promise<{ deleted: true }> => {
+    const { db } = await resolveAdminSession(data.accessToken);
 
     const { error } = await db.from("user_notifications").delete().eq("id", data.id);
-    if (error) throw error;
+    if (error) {
+      throw new Error(toErrorMessage(error, "Could not delete notification."));
+    }
     return { deleted: true };
   });
 
-export const getMyNotifications = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<UserNotificationItem[]> => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+export const getMyNotifications = createServerFn({ method: "POST" })
+  .inputValidator((input?: { accessToken?: string }) => ({
+    accessToken: typeof input?.accessToken === "string" ? input.accessToken : undefined,
+  }))
+  .handler(async ({ data }): Promise<UserNotificationItem[]> => {
+    const { db, userId } = await resolveSessionUser(data?.accessToken);
     const nowIso = new Date().toISOString();
 
     const [{ data: rows, error }, { data: reads }] = await Promise.all([
@@ -311,16 +362,18 @@ export const getMyNotifications = createServerFn({ method: "GET" })
           "id,title,message,category,target_type,app_version,action_url,action_label,expires_at,created_at",
         )
         .eq("is_active", true)
-        .or(`target_type.eq.all,target_user_id.eq.${context.userId}`)
+        .or(`target_type.eq.all,target_user_id.eq.${userId}`)
         .order("created_at", { ascending: false })
         .limit(50),
       db
         .from("user_notification_reads")
         .select("notification_id,read_at,dismissed_at")
-        .eq("user_id", context.userId),
+        .eq("user_id", userId),
     ]);
 
-    if (error) throw error;
+    if (error) {
+      throw new Error(toErrorMessage(error, "Could not load notifications."));
+    }
 
     const readMap = new Map<string, { read_at: string | null; dismissed_at: string | null }>();
     for (const r of reads ?? []) {
@@ -354,23 +407,22 @@ export const getMyNotifications = createServerFn({ method: "GET" })
   });
 
 export const markNotificationRead = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z
       .object({
+        accessToken: z.string().optional(),
         notificationId: z.string().uuid(),
         dismiss: z.boolean().optional(),
       })
       .parse(input),
   )
-  .handler(async ({ data, context }): Promise<{ ok: true }> => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const { db, userId } = await resolveSessionUser(data.accessToken);
     const nowIso = new Date().toISOString();
 
     const payload: Record<string, unknown> = {
       notification_id: data.notificationId,
-      user_id: context.userId,
+      user_id: userId,
       read_at: nowIso,
     };
     if (data.dismiss) {
@@ -381,28 +433,29 @@ export const markNotificationRead = createServerFn({ method: "POST" })
       .from("user_notification_reads")
       .upsert(payload, { onConflict: "notification_id,user_id" });
 
-    if (error) throw error;
+    if (error) {
+      throw new Error(toErrorMessage(error, "Could not mark notification as read."));
+    }
     return { ok: true };
   });
 
 export const markAllNotificationsRead = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z
       .object({
+        accessToken: z.string().optional(),
         notificationIds: z.array(z.string().uuid()).max(100),
       })
       .parse(input),
   )
-  .handler(async ({ data, context }): Promise<{ ok: true }> => {
+  .handler(async ({ data }): Promise<{ ok: true }> => {
     if (data.notificationIds.length === 0) return { ok: true };
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+    const { db, userId } = await resolveSessionUser(data.accessToken);
     const nowIso = new Date().toISOString();
 
     const rows = data.notificationIds.map((id) => ({
       notification_id: id,
-      user_id: context.userId,
+      user_id: userId,
       read_at: nowIso,
       dismissed_at: nowIso,
     }));
@@ -411,6 +464,8 @@ export const markAllNotificationsRead = createServerFn({ method: "POST" })
       .from("user_notification_reads")
       .upsert(rows, { onConflict: "notification_id,user_id" });
 
-    if (error) throw error;
+    if (error) {
+      throw new Error(toErrorMessage(error, "Could not mark notifications as read."));
+    }
     return { ok: true };
   });
