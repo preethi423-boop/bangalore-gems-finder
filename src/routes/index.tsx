@@ -1834,33 +1834,39 @@ function Index() {
         />
       </div>
 
-      <div className="absolute right-4 top-4 z-20 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setSatellite((s) => !s)}
-          aria-pressed={satellite}
-          title={satellite ? "Switch to normal map" : "Switch to satellite view"}
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 py-2 text-xs font-medium text-card-foreground shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50"
-        >
-          {satellite ? <MapIcon className="size-4" /> : <Satellite className="size-4" />}
-          {satellite ? "Normal" : "Satellite"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setFullMap((v) => !v)}
-          aria-label={fullMap ? "Exit full-screen map" : "Full-screen map"}
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 py-2 text-xs font-medium shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50"
-        >
-          {fullMap ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-          {fullMap ? "Show details" : "Full map"}
-        </button>
-      </div>
-
-      <header className={`pointer-events-none relative z-10 px-4 pt-4 ${fullMap ? "hidden" : ""}`}>
+      <header className="pointer-events-none relative z-10 px-3 pt-2.5 sm:px-4 sm:pt-3">
         <div ref={searchContainerRef} className="mx-auto w-full max-w-2xl">
-          <h1 className="mb-2 px-1 text-sm font-semibold tracking-wide text-foreground drop-shadow">
-            Namma Spot · Across India
-          </h1>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h1
+              className={`min-w-0 truncate px-1 text-xs font-semibold tracking-wide text-foreground drop-shadow sm:text-sm ${
+                fullMap ? "invisible" : ""
+              }`}
+            >
+              Namma Spot · Across India
+            </h1>
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSatellite((s) => !s)}
+                aria-pressed={satellite}
+                title={satellite ? "Switch to normal map" : "Switch to satellite view"}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-card/95 px-2 py-1 text-[11px] font-medium text-card-foreground shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
+              >
+                {satellite ? <MapIcon className="size-3.5" /> : <Satellite className="size-3.5" />}
+                {satellite ? "Normal" : "Satellite"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullMap((v) => !v)}
+                aria-label={fullMap ? "Exit full-screen map" : "Full-screen map"}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-card/95 px-2 py-1 text-[11px] font-medium shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
+              >
+                {fullMap ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                {fullMap ? "Show details" : "Full map"}
+              </button>
+            </div>
+          </div>
+          <div className={fullMap ? "hidden" : ""}>
           <div className="pointer-events-auto flex items-center gap-2"><form
             onSubmit={(e) => {
               e.preventDefault();
@@ -2179,6 +2185,7 @@ function Index() {
               </ul>
             </div>
           ) : null}
+          </div>
         </div>
       </header>
 
