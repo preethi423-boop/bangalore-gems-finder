@@ -62,6 +62,7 @@ import {
 
 import {
   searchPlacesWithKey,
+  autocompletePlacesWithKey,
   getPlaceDetailsWithKey,
   getNearbyWithKey,
   computeRouteWithKey,
@@ -70,9 +71,11 @@ import {
 } from "@/lib/places-direct";
 import {
   searchPlaces,
+  autocompletePlaces,
   getPlaceDetails,
   getNearby,
   type PlaceLite,
+  type PlaceSuggestion,
   type PlaceDetails,
   type NearbyGroup,
 } from "@/lib/places.functions";
@@ -299,6 +302,10 @@ function Index() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceLite[]>([]);
   const [showResults, setShowResults] = useState(false);
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const [resultDistances, setResultDistances] = useState<Record<string, number>>({});
   const [nearMeMode, setNearMeMode] = useState(false);
   const [lastNearbyQuery, setLastNearbyQuery] = useState<string | null>(null);
@@ -321,6 +328,10 @@ function Index() {
   const [depth, setDepth] = useState(0);
   const requestVersion = useRef(0);
   const searchVersion = useRef(0);
+  const suggestionVersion = useRef(0);
+  const suppressSuggestionsRef = useRef(false);
+  const centerRef = useRef(center);
+  centerRef.current = center;
   const snapshot = useRef<MapSnapshot | null>(null);
   const dragStart = useRef<{ y: number; snap: typeof sheet } | null>(null);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
@@ -350,6 +361,7 @@ function Index() {
   useEffect(() => setUserKeyState(activeUserKey()), []);
 
   const doSearch = useServerFn(searchPlaces);
+  const doAutocomplete = useServerFn(autocompletePlaces);
   const doDetails = useServerFn(getPlaceDetails);
   const doNearby = useServerFn(getNearby);
 
@@ -615,9 +627,18 @@ function Index() {
     onError: routeError,
   });
 
+  const closeSuggestions = useCallback(() => {
+    ++suggestionVersion.current;
+    setShowSuggestions(false);
+    setSuggestionsLoading(false);
+    setActiveSuggestionIndex(-1);
+  }, []);
+
   const closeSearchResults = useCallback(() => {
     ++searchVersion.current;
     searchMutation.reset();
+    closeSuggestions();
+    setSuggestions([]);
     setShowResults(false);
     setResults([]);
     setResultDistances({});
@@ -625,10 +646,10 @@ function Index() {
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, [searchMutation.reset]);
+  }, [searchMutation.reset, closeSuggestions]);
 
   useEffect(() => {
-    if (!showResults) return;
+    if (!showResults && !showSuggestions) return;
     const onPointerDown = (e: PointerEvent) => {
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
         closeSearchResults();
@@ -643,7 +664,55 @@ function Index() {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [showResults, closeSearchResults]);
+  }, [showResults, showSuggestions, closeSearchResults]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (suppressSuggestionsRef.current) return;
+    if (trimmed.length < 3) {
+      ++suggestionVersion.current;
+      setSuggestions([]);
+      setShowSuggestions(false);
+      setSuggestionsLoading(false);
+      setActiveSuggestionIndex(-1);
+      return;
+    }
+    const version = ++suggestionVersion.current;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSuggestionsLoading(true);
+      setShowSuggestions(true);
+      try {
+        const currentCenter = centerRef.current;
+        const browserKey =
+          userKey ||
+          ((import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY as string | undefined) ??
+            "");
+        const items = browserKey
+          ? await autocompletePlacesWithKey(browserKey, trimmed, currentCenter, controller.signal)
+          : await doAutocomplete({
+              data: { query: trimmed, lat: currentCenter.lat, lng: currentCenter.lng },
+            });
+        if (version !== suggestionVersion.current || controller.signal.aborted) return;
+        setSuggestions(items);
+        setShowSuggestions(items.length > 0);
+        setActiveSuggestionIndex(-1);
+      } catch {
+        if (version !== suggestionVersion.current || controller.signal.aborted) return;
+        setSuggestions([]);
+        setShowSuggestions(false);
+      } finally {
+        if (version === suggestionVersion.current) {
+          setSuggestionsLoading(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, userKey, doAutocomplete]);
 
   const clearSelection = useCallback(() => {
     ++requestVersion.current;
@@ -711,6 +780,9 @@ function Index() {
   const runSearch = (q: string, overrideRange?: number, overrideNearMe?: boolean) => {
     const value = q.trim();
     if (!value) return;
+    suppressSuggestionsRef.current = true;
+    closeSuggestions();
+    setSuggestions([]);
     setQuery(value);
     setShowResults(false);
     setResults([]);
@@ -795,6 +867,17 @@ function Index() {
       selectByIdMutation.mutate({ placeId, range: rangeKm, version: ++requestVersion.current });
     },
     [selectByIdMutation, rangeKm, closeSearchResults],
+  );
+
+  const handleSelectSuggestion = useCallback(
+    (suggestion: PlaceSuggestion) => {
+      suppressSuggestionsRef.current = true;
+      setQuery(suggestion.mainText);
+      closeSuggestions();
+      setSuggestions([]);
+      selectById(suggestion.placeId);
+    },
+    [closeSuggestions, selectById],
   );
 
   // Open a shared link like /?place=<id> straight into that place's details.
@@ -935,7 +1018,36 @@ function Index() {
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <Input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                suppressSuggestionsRef.current = false;
+                setQuery(e.target.value);
+              }}
+              onFocus={() => {
+                if (query.trim().length >= 3 && suggestions.length > 0 && !showResults) {
+                  setShowSuggestions(true);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (!showSuggestions || suggestions.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setActiveSuggestionIndex((prev) => (prev + 1) % suggestions.length);
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setActiveSuggestionIndex((prev) =>
+                    prev <= 0 ? suggestions.length - 1 : prev - 1,
+                  );
+                } else if (e.key === "Enter" && activeSuggestionIndex >= 0) {
+                  e.preventDefault();
+                  const chosen = suggestions[activeSuggestionIndex];
+                  if (chosen) handleSelectSuggestion(chosen);
+                }
+              }}
+              autoComplete="off"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={showSuggestions && !showResults && (suggestionsLoading || suggestions.length > 0)}
+              aria-controls="place-search-suggestions"
               placeholder="Search a place or nearby charging station…"
               className="h-9 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
               aria-label="Search a place"
@@ -944,6 +1056,80 @@ function Index() {
               {searchMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : "Go"}
             </Button>
           </form><AccountMenu signedIn={Boolean(session)} isAdmin={isAdmin} hasKey={Boolean(userKey)} /></div>
+
+          {showSuggestions && !showResults && (suggestionsLoading || suggestions.length > 0) ? (
+            <div
+              id="place-search-suggestions"
+              role="listbox"
+              aria-label="Place suggestions"
+              className="pointer-events-auto mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]"
+            >
+              <div className="flex items-center justify-between border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  {suggestionsLoading ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin text-primary" />
+                      Finding suggestions…
+                    </>
+                  ) : (
+                    <>Suggestions</>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={closeSuggestions}
+                  aria-label="Close suggestions"
+                  className="rounded-full p-1 transition hover:bg-secondary hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+              {suggestions.length > 0 ? (
+                <ul className="max-h-72 overflow-y-auto">
+                  {suggestions.map((item, idx) => (
+                    <li
+                      key={item.placeId}
+                      role="option"
+                      aria-selected={idx === activeSuggestionIndex}
+                      className={`border-b border-border/60 last:border-0 ${
+                        idx === activeSuggestionIndex ? "bg-secondary" : "hover:bg-secondary"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleSelectSuggestion(item)}
+                        className="flex w-full items-start gap-3 px-4 py-2.5 text-left"
+                      >
+                        <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-foreground">
+                            {item.mainText}
+                          </span>
+                          {item.secondaryText ? (
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {item.secondaryText}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {!suggestionsLoading && query.trim().length >= 3 ? (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => runSearch(query)}
+                  className="flex w-full items-center gap-2 border-t border-border/60 bg-secondary/40 px-4 py-2.5 text-left text-xs font-medium text-primary transition hover:bg-secondary"
+                >
+                  <Search className="size-3.5 shrink-0" />
+                  <span className="truncate">Search all results for “{query.trim()}”</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           {routePlaces.length > 0 ? (
             <div className="pointer-events-auto mt-2 rounded-2xl border border-border bg-card/95 p-2.5 shadow-[var(--shadow-card)] backdrop-blur">
