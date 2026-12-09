@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hasSubscriptionAccess, validSubscriptionSettings, showAdminNavigation } from "./subscription";
+import {
+  hasSubscriptionAccess,
+  showAdminNavigation,
+  validFreeTrialDays,
+  validSubscriptionSettings,
+} from "./subscription";
 
 describe("subscription access", () => {
   it("only exposes admin navigation to signed-in administrators", () => {
@@ -20,11 +25,15 @@ describe("subscription access", () => {
     expect(hasSubscriptionAccess(input, now + 2 * 86400000 - 1)).toBe(true);
     expect(hasSubscriptionAccess(input, now + 2 * 86400000)).toBe(false);
   });
-  it("accepts integer trial durations from 1 to 15 days", () => {
-    expect(validSubscriptionSettings(1, null, null, false)).toBe(true);
-    expect(validSubscriptionSettings(2, null, null, false)).toBe(true);
-    for (let days = 1; days <= 15; days++) expect(validSubscriptionSettings(days, null, null, false)).toBe(true);
-    for (const days of [0, 16, 1.5, NaN]) expect(validSubscriptionSettings(days, null, null, false)).toBe(false);
+  it("accepts integer trial durations from 1 to 365 days", () => {
+    for (const days of [1, 2, 7, 15, 30, 90, 365]) {
+      expect(validFreeTrialDays(days)).toBe(true);
+      expect(validSubscriptionSettings(days, null, null, false)).toBe(true);
+    }
+    for (const days of [0, -1, 366, 1.5, NaN]) {
+      expect(validFreeTrialDays(days)).toBe(false);
+      expect(validSubscriptionSettings(days, null, null, false)).toBe(false);
+    }
   });
   it("requires both positive prices before paid mode", () => {
     expect(validSubscriptionSettings(2, null, 500, true)).toBe(false);
