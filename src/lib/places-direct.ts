@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { PlaceLite, PlaceDetails, NearbyGroup } from "./places.functions";
+import type { PlaceLite, PlaceDetails, NearbyGroup, PlaceSuggestion } from "./places.functions";
 import { explorationSignal } from "./access-session";
 import { photoResource, readPlacePhotos } from "./place-photos";
 import { selectEVStation } from "./ev-route";
@@ -91,6 +91,88 @@ export async function searchPlacesWithKey(key: string, query: string): Promise<P
     locationBias: { circle: { center: BLR, radius: 50000 } },
   });
   return (json.places ?? []).map(toLite);
+}
+
+const AUTOCOMPLETE_MASK =
+  "suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text,suggestions.placePrediction.structuredFormat.secondaryText.text";
+
+function combineSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSignal {
+  if (!secondary) return primary;
+  if (primary.aborted) return primary;
+  if (secondary.aborted) return secondary;
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  primary.addEventListener("abort", onAbort, { once: true });
+  secondary.addEventListener("abort", onAbort, { once: true });
+  return controller.signal;
+}
+
+export async function autocompletePlacesWithKey(
+  key: string,
+  query: string,
+  center?: { lat: number; lng: number },
+  signal?: AbortSignal,
+): Promise<PlaceSuggestion[]> {
+  const q = query.trim();
+  if (q.length < 3) return [];
+  const biasCenter = center ? { latitude: center.lat, longitude: center.lng } : BLR;
+  const mergedSignal = combineSignals(explorationSignal(), signal);
+  const res = await fetch(`${PLACES}/places:autocomplete`, {
+    signal: mergedSignal,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": AUTOCOMPLETE_MASK,
+    },
+    body: JSON.stringify({
+      input: q,
+      includedRegionCodes: ["IN"],
+      locationBias: { circle: { center: biasCenter, radius: 50000 } },
+    }),
+  });
+  if (res.ok) {
+    const json: any = await res.json();
+    const suggestions: PlaceSuggestion[] = [];
+    for (const item of json.suggestions ?? []) {
+      const pred = item?.placePrediction;
+      const placeId = pred?.placeId;
+      const mainText = pred?.structuredFormat?.mainText?.text ?? pred?.text?.text ?? "";
+      const secondaryText = pred?.structuredFormat?.secondaryText?.text ?? "";
+      const fullText = pred?.text?.text ?? (secondaryText ? `${mainText}, ${secondaryText}` : mainText);
+      if (placeId && mainText) {
+        suggestions.push({ placeId, mainText, secondaryText, fullText });
+      }
+      if (suggestions.length >= 6) break;
+    }
+    return suggestions;
+  }
+  const fallbackRes = await fetch(`${PLACES}/places:searchText`, {
+    signal: mergedSignal,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": LITE_MASK,
+    },
+    body: JSON.stringify({
+      textQuery: q,
+      maxResultCount: 6,
+      regionCode: "IN",
+      locationBias: { circle: { center: biasCenter, radius: 50000 } },
+    }),
+  });
+  if (!fallbackRes.ok) {
+    const text = await fallbackRes.text();
+    throw new Error(`Google API ${fallbackRes.status}: ${text.slice(0, 300)}`);
+  }
+  const fallbackJson: any = await fallbackRes.json();
+  return (fallbackJson.places ?? []).map(toLite).map((p: PlaceLite) => ({
+    placeId: p.id,
+    mainText: p.name,
+    secondaryText: p.address,
+    fullText: p.address ? `${p.name}, ${p.address}` : p.name,
+  }));
 }
 
 export async function getPlaceDetailsWithKey(key: string, placeId: string): Promise<PlaceDetails> {
