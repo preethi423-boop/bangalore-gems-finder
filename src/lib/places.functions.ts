@@ -17,6 +17,13 @@ export type PlaceLite = {
   primaryType?: string;
 };
 
+export type PlaceSuggestion = {
+  placeId: string;
+  mainText: string;
+  secondaryText: string;
+  fullText: string;
+};
+
 export type PlaceReview = {
   author: string;
   rating: number;
@@ -142,6 +149,58 @@ export const searchPlaces = createServerFn({ method: "POST" })
       locationBias: { circle: { center: BLR, radius: 50000 } },
     });
     return (json.places ?? []).map(toLite);
+  });
+
+const AUTOCOMPLETE_MASK =
+  "suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text,suggestions.placePrediction.structuredFormat.secondaryText.text";
+
+export const autocompletePlaces = createServerFn({ method: "POST" })
+  .inputValidator((data: { query: string; lat?: number; lng?: number }) => ({
+    query: String(data.query ?? "").slice(0, 120),
+    lat: typeof data.lat === "number" && Number.isFinite(data.lat) ? data.lat : undefined,
+    lng: typeof data.lng === "number" && Number.isFinite(data.lng) ? data.lng : undefined,
+  }))
+  .handler(async ({ data }): Promise<PlaceSuggestion[]> => {
+    await requireSubscriptionAccess();
+    const q = data.query.trim();
+    if (q.length < 3) return [];
+    const center =
+      data.lat !== undefined && data.lng !== undefined
+        ? { latitude: data.lat, longitude: data.lng }
+        : BLR;
+    try {
+      const json = await gateway("/places/v1/places:autocomplete", AUTOCOMPLETE_MASK, {
+        input: q,
+        includedRegionCodes: ["IN"],
+        locationBias: { circle: { center, radius: 50000 } },
+      });
+      const suggestions: PlaceSuggestion[] = [];
+      for (const item of json.suggestions ?? []) {
+        const pred = item?.placePrediction;
+        const placeId = pred?.placeId;
+        const mainText = pred?.structuredFormat?.mainText?.text ?? pred?.text?.text ?? "";
+        const secondaryText = pred?.structuredFormat?.secondaryText?.text ?? "";
+        const fullText = pred?.text?.text ?? (secondaryText ? `${mainText}, ${secondaryText}` : mainText);
+        if (placeId && mainText) {
+          suggestions.push({ placeId, mainText, secondaryText, fullText });
+        }
+        if (suggestions.length >= 6) break;
+      }
+      return suggestions;
+    } catch {
+      const json = await gateway("/places/v1/places:searchText", LITE_MASK, {
+        textQuery: q,
+        maxResultCount: 6,
+        regionCode: "IN",
+        locationBias: { circle: { center, radius: 50000 } },
+      });
+      return (json.places ?? []).map(toLite).map((p: PlaceLite) => ({
+        placeId: p.id,
+        mainText: p.name,
+        secondaryText: p.address,
+        fullText: p.address ? `${p.name}, ${p.address}` : p.name,
+      }));
+    }
   });
 
 export const getPlaceDetails = createServerFn({ method: "POST" })
