@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -166,18 +167,36 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
           ? 'paid'
           : 'free';
 
-  const value: SearchAccessContextValue = {
-    effectiveTier,
-    canSearch: canExplore,
-    isPaidAccount: Boolean(session) && isPaidUser,
-    isFreeTrialExpired,
-    trialDurationDays,
-    firstLoginAt,
-    deviceMismatch,
-    registeredDeviceLabel: session ? access.registeredDeviceLabel : null,
-    isLoading: subQuery.isLoading || (Boolean(session) && paidMode && access.isLoading),
-    openPremiumSearchPopup,
-  };
+  const isPaidAccount = Boolean(session) && isPaidUser;
+  const registeredDeviceLabel = session ? access.registeredDeviceLabel : null;
+  const isAccessLoading = subQuery.isLoading || (Boolean(session) && paidMode && access.isLoading);
+
+  const value = useMemo<SearchAccessContextValue>(
+    () => ({
+      effectiveTier,
+      canSearch: canExplore,
+      isPaidAccount,
+      isFreeTrialExpired,
+      trialDurationDays,
+      firstLoginAt,
+      deviceMismatch,
+      registeredDeviceLabel,
+      isLoading: isAccessLoading,
+      openPremiumSearchPopup,
+    }),
+    [
+      effectiveTier,
+      canExplore,
+      isPaidAccount,
+      isFreeTrialExpired,
+      trialDurationDays,
+      firstLoginAt,
+      deviceMismatch,
+      registeredDeviceLabel,
+      isAccessLoading,
+      openPremiumSearchPopup,
+    ],
+  );
 
   if (subQuery.isLoading) {
     return (
