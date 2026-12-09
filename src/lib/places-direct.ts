@@ -2,7 +2,16 @@
 import type { PlaceLite, PlaceDetails, NearbyGroup, PlaceSuggestion } from "./places.functions";
 import { explorationSignal } from "./access-session";
 import { photoResource, readPlacePhotos } from "./place-photos";
-import { selectEVStation } from "./ev-route";
+import {
+  getEVRouteCheckpoints,
+  haversineMeters,
+  LONG_EV_ROUTE_INTERVAL_KM,
+  LONG_EV_ROUTE_PRECHECK_KM,
+  LONG_EV_ROUTE_THRESHOLD_KM,
+  selectEVStation,
+  selectEVStationForRouteCheckpoint,
+  type EVRouteStop,
+} from "./ev-route";
 
 const PLACES = "https://places.googleapis.com/v1";
 const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
@@ -238,6 +247,11 @@ export async function getNearbyWithKey(
 
 export type RouteResult = {
   evStation?: PlaceLite;
+  evStations?: PlaceLite[];
+  evStops?: EVRouteStop[];
+  evIntervalKm?: number;
+  distanceMeters?: number;
+  durationSeconds?: number;
   distanceText: string;
   durationText: string;
   fareEstimates: Array<{
@@ -247,12 +261,111 @@ export type RouteResult = {
   polyline: string;
 };
 
-export async function computeEVRouteWithKey(key: string, origin: { lat: number; lng: number }, destination: PlaceLite, stations: PlaceLite[], rangeKm: number): Promise<RouteResult> {
+async function searchPlacesNearPointWithKey(
+  key: string,
+  query: string,
+  center: { lat: number; lng: number },
+  radiusMeters: number,
+  maxResultCount = 10,
+): Promise<PlaceLite[]> {
+  const json = await call(`${PLACES}/places:searchText`, key, LITE_MASK, {
+    textQuery: query,
+    maxResultCount,
+    regionCode: "IN",
+    locationBias: {
+      circle: {
+        center: { latitude: center.lat, longitude: center.lng },
+        radius: Math.min(50000, Math.max(1000, Math.round(radiusMeters))),
+      },
+    },
+  });
+  return (json.places ?? []).map(toLite);
+}
+
+export async function computeEVRouteWithKey(
+  key: string,
+  origin: { lat: number; lng: number },
+  destination: PlaceLite,
+  stations: PlaceLite[],
+  rangeKm: number,
+): Promise<RouteResult> {
   explorationSignal();
+
+  const straightLineMeters = haversineMeters(origin, destination);
+  if (straightLineMeters > LONG_EV_ROUTE_PRECHECK_KM * 1000) {
+    const baseRoute = await computeRouteWithKey(key, origin, destination, "DRIVE");
+    const totalDistanceMeters = Math.max(baseRoute.distanceMeters ?? 0, straightLineMeters);
+
+    if (totalDistanceMeters > LONG_EV_ROUTE_THRESHOLD_KM * 1000) {
+      const checkpoints = getEVRouteCheckpoints(
+        origin,
+        destination,
+        baseRoute.polyline,
+        totalDistanceMeters,
+        LONG_EV_ROUTE_THRESHOLD_KM,
+        LONG_EV_ROUTE_INTERVAL_KM,
+      );
+
+      const evBatches = await Promise.all(
+        checkpoints.map(async ({ km, coord }) => {
+          let found = await searchPlacesNearPointWithKey(
+            key,
+            "EV car charging station",
+            coord,
+            20000,
+            8,
+          ).catch(() => [] as PlaceLite[]);
+          if (!found.length) {
+            found = await searchPlacesNearPointWithKey(
+              key,
+              "electric car charging station",
+              coord,
+              35000,
+              8,
+            ).catch(() => [] as PlaceLite[]);
+          }
+          return { km, coord, stations: found.length ? found : stations };
+        }),
+      );
+
+      const usedIds = new Set<string>([destination.id]);
+      const evStops: EVRouteStop[] = [];
+      for (const { km, coord, stations: candidates } of evBatches) {
+        const selected = selectEVStationForRouteCheckpoint(coord, candidates, usedIds);
+        if (selected) {
+          usedIds.add(selected.id);
+          evStops.push({ place: selected, checkpointKm: km });
+        }
+      }
+
+      if (evStops.length === 0) throw new Error("no-ev-station");
+
+      const route = await computeRouteWithKey(
+        key,
+        origin,
+        destination,
+        "DRIVE",
+        evStops.map((s) => ({ lat: s.place.lat, lng: s.place.lng })),
+      );
+      return {
+        ...route,
+        evStation: evStops[0].place,
+        evStations: evStops.map((s) => s.place),
+        evStops,
+        evIntervalKm: LONG_EV_ROUTE_INTERVAL_KM,
+      };
+    }
+  }
+
   const station = selectEVStation(origin, destination, stations, rangeKm);
   if (!station) throw new Error("no-ev-station");
   const route = await computeRouteWithKey(key, origin, destination, "DRIVE", [station]);
-  return { ...route, evStation: station };
+  return {
+    ...route,
+    evStation: station,
+    evStations: [station],
+    evStops: [{ place: station }],
+  };
 }
 
 function estimateFareRange(
@@ -307,6 +420,8 @@ export async function computeRouteWithKey(
   const meters = route.distanceMeters ?? 0;
   const seconds = Number(String(route.duration ?? "0s").replace("s", ""));
   return {
+    distanceMeters: meters,
+    durationSeconds: seconds,
     distanceText: meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`,
     durationText:
       seconds >= 3600
