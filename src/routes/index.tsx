@@ -19,6 +19,8 @@ import {
   Navigation,
   Maximize2,
   Minimize2,
+  Map as MapIcon,
+  Satellite,
   Zap,
   Bike,
   Heart,
@@ -348,6 +350,7 @@ function Index() {
   const [lastPlace, setLastPlace] = useState<PlaceLite | null>(null);
   const [sheet, setSheet] = useState<"peek" | "half" | "full">("half");
   const [fullMap, setFullMap] = useState(false);
+  const [satellite, setSatellite] = useState(false);
   const [favVersion, setFavVersion] = useState(0);
   const [saved, setSaved] = useState(false);
   const [depth, setDepth] = useState(0);
@@ -1826,18 +1829,32 @@ function Index() {
           onPoiSelect={selectById}
           routePolyline={route?.polyline ?? null}
           threeD={Boolean(details)}
+          satellite={satellite}
+          onSatelliteChange={setSatellite}
         />
       </div>
 
-      <button
-        type="button"
-        onClick={() => setFullMap((v) => !v)}
-        aria-label={fullMap ? "Exit full-screen map" : "Full-screen map"}
-        className="absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 py-2 text-xs font-medium shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50"
-      >
-        {fullMap ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-        {fullMap ? "Show details" : "Full map"}
-      </button>
+      <div className="absolute right-4 top-4 z-20 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSatellite((s) => !s)}
+          aria-pressed={satellite}
+          title={satellite ? "Switch to normal map" : "Switch to satellite view"}
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 py-2 text-xs font-medium text-card-foreground shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50"
+        >
+          {satellite ? <MapIcon className="size-4" /> : <Satellite className="size-4" />}
+          {satellite ? "Normal" : "Satellite"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setFullMap((v) => !v)}
+          aria-label={fullMap ? "Exit full-screen map" : "Full-screen map"}
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 py-2 text-xs font-medium shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50"
+        >
+          {fullMap ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          {fullMap ? "Show details" : "Full map"}
+        </button>
+      </div>
 
       <header className={`pointer-events-none relative z-10 px-4 pt-4 ${fullMap ? "hidden" : ""}`}>
         <div ref={searchContainerRef} className="mx-auto w-full max-w-2xl">
