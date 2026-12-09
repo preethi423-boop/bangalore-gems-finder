@@ -13,6 +13,7 @@ import { AdminSubscribersPanel } from "@/components/AdminSubscribersPanel";
 import { AdminFreeUsersPanel } from "@/components/AdminFreeUsersPanel";
 import { AdminPromoCodesPanel } from "@/components/AdminPromoCodesPanel";
 import { AdminDeletionRequestsPanel } from "@/components/AdminDeletionRequestsPanel";
+import { AdminNotificationsPanel } from "@/components/AdminNotificationsPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -22,13 +23,13 @@ export const Route = createFileRoute("/_authenticated/admin")({
       {
         name: "description",
         content:
-          "Manage Namma Spot subscription prices, paid subscribers, free users, promo codes, account deletion requests and sponsored promotions.",
+          "Manage Namma Spot subscription prices, paid subscribers, free users, notifications, promo codes, account deletion requests and sponsored promotions.",
       },
       { property: "og:title", content: "Admin dashboard – Namma Spot" },
       {
         property: "og:description",
         content:
-          "Manage subscription access, paid subscribers, free users, promo codes, account deletion requests and promotions in Namma Spot.",
+          "Manage subscription access, paid subscribers, free users, notifications, promo codes, account deletion requests and promotions in Namma Spot.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -149,8 +150,8 @@ function AdminPage() {
           <div>
             <h1 className="text-2xl font-semibold">Admin dashboard</h1>
             <p className="text-sm text-muted-foreground">
-              Namma Spot · Access, paid subscribers, free users, promo codes, deletion requests
-              &amp; promotions
+              Namma Spot · Access, paid subscribers, free users, notifications, promo codes,
+              deletion requests &amp; promotions
             </p>
           </div>
           <div className="flex gap-2">
@@ -170,6 +171,7 @@ function AdminPage() {
             <TabsTrigger value="access">Subscription access</TabsTrigger>
             <TabsTrigger value="subscribers">Paid subscribers</TabsTrigger>
             <TabsTrigger value="free-users">Free users</TabsTrigger>
+            <TabsTrigger value="notifications">Notifications</TabsTrigger>
             <TabsTrigger value="promo-codes">Promo codes</TabsTrigger>
             <TabsTrigger value="deletion-requests">Deletion requests</TabsTrigger>
             <TabsTrigger value="promotions">Promotions</TabsTrigger>
@@ -177,6 +179,7 @@ function AdminPage() {
           <TabsContent value="access">{user ? <SubscriptionAdmin userId={user.id} /> : null}</TabsContent>
           <TabsContent value="subscribers"><AdminSubscribersPanel /></TabsContent>
           <TabsContent value="free-users" className="mt-5"><AdminFreeUsersPanel /></TabsContent>
+          <TabsContent value="notifications" className="mt-5"><AdminNotificationsPanel /></TabsContent>
           <TabsContent value="promo-codes"><AdminPromoCodesPanel /></TabsContent>
           <TabsContent value="deletion-requests" className="mt-5"><AdminDeletionRequestsPanel /></TabsContent>
           <TabsContent value="promotions" className="max-w-2xl">
