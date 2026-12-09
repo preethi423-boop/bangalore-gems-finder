@@ -16,6 +16,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import {
   adminCreateNotification,
   adminDeleteNotification,
@@ -24,6 +25,7 @@ import {
   adminToggleNotification,
   type AdminNotificationRow,
   type NotificationCategory,
+  type NotificationRecipientOption,
   type NotificationTargetType,
 } from "@/lib/notifications.functions";
 import { Button } from "@/components/ui/button";
@@ -47,6 +49,25 @@ const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   maintenance: "Maintenance",
   promotion: "Promotion",
 };
+
+function getErrorMessage(err: unknown, fallback = "Unknown error"): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === "object" && "message" in err && typeof (err as any).message === "string") {
+    return (err as any).message;
+  }
+  if (typeof err === "string" && err.trim()) return err;
+  return fallback;
+}
+
+async function getAccessToken(): Promise<string> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error("Admin session not found. Please sign in again.");
+  }
+  return session.access_token;
+}
 
 function CategoryBadge({ category }: { category: NotificationCategory }) {
   switch (category) {
@@ -119,17 +140,66 @@ export function AdminNotificationsPanel() {
   const [actionUrl, setActionUrl] = useState("");
   const [actionLabel, setActionLabel] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
-  const [historyFilter, setHistoryFilter] = useState<"all" | "active" | "inactive" | "version_update">("all");
+  const [historyFilter, setHistoryFilter] = useState<
+    "all" | "active" | "inactive" | "version_update"
+  >("all");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const notificationsQuery = useQuery({
     queryKey: ["admin-notifications"],
-    queryFn: () => listNotificationsFn(),
+    queryFn: async (): Promise<AdminNotificationRow[]> => {
+      const accessToken = await getAccessToken();
+      try {
+        return await listNotificationsFn({ data: { accessToken } });
+      } catch (serverErr) {
+        // Fallback to direct RLS-authorized Supabase query
+        const db = supabase as any;
+        const { data: rows, error } = await db
+          .from("user_notifications")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (error) {
+          throw new Error(getErrorMessage(error, getErrorMessage(serverErr)));
+        }
+        const { data: reads } = await db
+          .from("user_notification_reads")
+          .select("notification_id");
+        const readCounts = new Map<string, number>();
+        for (const r of reads ?? []) {
+          if (r.notification_id) {
+            readCounts.set(r.notification_id, (readCounts.get(r.notification_id) ?? 0) + 1);
+          }
+        }
+        return (rows ?? []).map((row: any) => ({
+          ...row,
+          readCount: readCounts.get(row.id) ?? 0,
+        })) as AdminNotificationRow[];
+      }
+    },
   });
 
   const recipientsQuery = useQuery({
     queryKey: ["admin-notification-recipients"],
-    queryFn: () => listRecipientsFn(),
+    queryFn: async (): Promise<NotificationRecipientOption[]> => {
+      const accessToken = await getAccessToken();
+      try {
+        return await listRecipientsFn({ data: { accessToken } });
+      } catch {
+        const db = supabase as any;
+        const { data: profiles } = await db
+          .from("profiles")
+          .select("user_id, display_name")
+          .limit(200);
+        return (profiles ?? [])
+          .filter((p: any) => Boolean(p.user_id))
+          .map((p: any) => ({
+            userId: p.user_id,
+            email: "",
+            displayName: p.display_name || "User",
+          }));
+      }
+    },
     staleTime: 60_000,
   });
 
@@ -177,19 +247,53 @@ export function AdminNotificationsPanel() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      return createNotificationFn({
-        data: {
-          title: title.trim(),
-          message: message.trim(),
-          category,
-          targetType,
-          targetUserId: targetType === "specific" ? targetUserId || null : null,
-          appVersion: appVersion.trim() || null,
-          actionUrl: actionUrl.trim() || null,
-          actionLabel: actionLabel.trim() || null,
-          expiresAt: expiresAt.trim() ? new Date(expiresAt).toISOString() : null,
-        },
-      });
+      const accessToken = await getAccessToken();
+      const payload = {
+        accessToken,
+        title: title.trim(),
+        message: message.trim(),
+        category,
+        targetType,
+        targetUserId: targetType === "specific" ? targetUserId || null : null,
+        appVersion: appVersion.trim() || null,
+        actionUrl: actionUrl.trim() || null,
+        actionLabel: actionLabel.trim() || null,
+        expiresAt: expiresAt.trim() ? new Date(expiresAt).toISOString() : null,
+      };
+      try {
+        return await createNotificationFn({ data: payload });
+      } catch (serverErr) {
+        // Fallback to direct RLS-authorized insert
+        const db = supabase as any;
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const { data: inserted, error } = await db
+          .from("user_notifications")
+          .insert({
+            title: payload.title,
+            message: payload.message,
+            category: payload.category,
+            target_type: payload.targetType,
+            target_user_id: payload.targetUserId,
+            target_user_email: selectedRecipient?.email || null,
+            target_user_name: selectedRecipient?.displayName || null,
+            app_version: payload.appVersion,
+            action_url: payload.actionUrl,
+            action_label: payload.actionUrl
+              ? payload.actionLabel || (payload.category === "version_update" ? "Update now" : "Open link")
+              : null,
+            is_active: true,
+            expires_at: payload.expiresAt,
+            created_by: user?.id ?? null,
+          })
+          .select("*")
+          .single();
+        if (error) {
+          throw new Error(getErrorMessage(error, getErrorMessage(serverErr)));
+        }
+        return { ...(inserted as any), readCount: 0 } as AdminNotificationRow;
+      }
     },
     onSuccess: async () => {
       setTitle("");
@@ -211,8 +315,22 @@ export function AdminNotificationsPanel() {
   });
 
   const toggleMutation = useMutation({
-    mutationFn: async (row: AdminNotificationRow) =>
-      toggleNotificationFn({ data: { id: row.id, isActive: !row.is_active } }),
+    mutationFn: async (row: AdminNotificationRow) => {
+      const accessToken = await getAccessToken();
+      try {
+        return await toggleNotificationFn({
+          data: { accessToken, id: row.id, isActive: !row.is_active },
+        });
+      } catch (serverErr) {
+        const db = supabase as any;
+        const { error } = await db
+          .from("user_notifications")
+          .update({ is_active: !row.is_active, updated_at: new Date().toISOString() })
+          .eq("id", row.id);
+        if (error) throw new Error(getErrorMessage(error, getErrorMessage(serverErr)));
+        return { id: row.id, is_active: !row.is_active };
+      }
+    },
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }),
@@ -222,7 +340,17 @@ export function AdminNotificationsPanel() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => deleteNotificationFn({ data: { id } }),
+    mutationFn: async (id: string) => {
+      const accessToken = await getAccessToken();
+      try {
+        return await deleteNotificationFn({ data: { accessToken, id } });
+      } catch (serverErr) {
+        const db = supabase as any;
+        const { error } = await db.from("user_notifications").delete().eq("id", id);
+        if (error) throw new Error(getErrorMessage(error, getErrorMessage(serverErr)));
+        return { deleted: true as const };
+      }
+    },
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }),
@@ -380,7 +508,9 @@ export function AdminNotificationsPanel() {
                   <span className="font-semibold text-foreground">
                     Selected: {selectedRecipient.displayName}
                   </span>{" "}
-                  <span className="text-muted-foreground">({selectedRecipient.email})</span>
+                  {selectedRecipient.email ? (
+                    <span className="text-muted-foreground">({selectedRecipient.email})</span>
+                  ) : null}
                 </div>
                 <Button
                   type="button"
@@ -522,9 +652,7 @@ export function AdminNotificationsPanel() {
           ) : null}
           {createMutation.isError ? (
             <p role="alert" className="text-sm text-destructive">
-              {createMutation.error instanceof Error
-                ? createMutation.error.message
-                : "Could not send notification."}
+              {getErrorMessage(createMutation.error, "Could not send notification.")}
             </p>
           ) : null}
         </div>
@@ -561,10 +689,7 @@ export function AdminNotificationsPanel() {
         {notificationsQuery.isError ? (
           <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             Could not load notifications:{" "}
-            {notificationsQuery.error instanceof Error
-              ? notificationsQuery.error.message
-              : "Unknown error"}
-            . Make sure migration{" "}
+            {getErrorMessage(notificationsQuery.error)}. Make sure migration{" "}
             <code>0013_free_days_and_user_notifications.sql</code> has been applied in Supabase.
           </div>
         ) : notificationsQuery.isLoading ? (

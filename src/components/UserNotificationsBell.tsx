@@ -69,16 +69,75 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
     refetchOnWindowFocus: true,
     retry: false,
     queryFn: async (): Promise<UserNotificationItem[]> => {
+      const db = supabase as any;
       if (signedIn) {
         try {
-          return await getMineFn();
+          const {
+            data: { session },
+          } = await supabase.auth.getSession();
+          if (session?.access_token) {
+            return await getMineFn({ data: { accessToken: session.access_token } });
+          }
+        } catch {
+          // Fall back to direct RLS-authorized query
+        }
+        try {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+          if (!user) return [];
+          const [{ data: rows, error }, { data: reads }] = await Promise.all([
+            db
+              .from("user_notifications")
+              .select(
+                "id,title,message,category,target_type,app_version,action_url,action_label,expires_at,created_at",
+              )
+              .eq("is_active", true)
+              .or(`target_type.eq.all,target_user_id.eq.${user.id}`)
+              .order("created_at", { ascending: false })
+              .limit(50),
+            db
+              .from("user_notification_reads")
+              .select("notification_id,read_at,dismissed_at")
+              .eq("user_id", user.id),
+          ]);
+          if (error || !Array.isArray(rows)) return [];
+          const readMap = new Map<string, { read_at: string | null; dismissed_at: string | null }>();
+          for (const r of reads ?? []) {
+            if (r.notification_id) {
+              readMap.set(r.notification_id, {
+                read_at: r.read_at ?? null,
+                dismissed_at: r.dismissed_at ?? null,
+              });
+            }
+          }
+          const nowIso = new Date().toISOString();
+          return rows
+            .filter((row: any) => !row.expires_at || row.expires_at > nowIso)
+            .map((row: any) => {
+              const receipt = readMap.get(row.id);
+              return {
+                id: row.id,
+                title: row.title,
+                message: row.message,
+                category: row.category,
+                target_type: row.target_type,
+                app_version: row.app_version ?? null,
+                action_url: row.action_url ?? null,
+                action_label: row.action_label ?? null,
+                expires_at: row.expires_at ?? null,
+                created_at: row.created_at,
+                isRead: Boolean(receipt?.read_at),
+                isDismissed: Boolean(receipt?.dismissed_at),
+              };
+            });
         } catch {
           return [];
         }
       }
+
       // Anonymous visitors receive active broadcast ("all") notifications
       try {
-        const db = supabase as any;
         const { data, error } = await db
           .from("user_notifications")
           .select(
@@ -149,7 +208,32 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
         saveAnonReadIds(next);
         return;
       }
-      await markReadFn({ data: { notificationId: id, dismiss } });
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      try {
+        await markReadFn({
+          data: { accessToken: session?.access_token, notificationId: id, dismiss },
+        });
+      } catch {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const nowIso = new Date().toISOString();
+          await (supabase as any)
+            .from("user_notification_reads")
+            .upsert(
+              {
+                notification_id: id,
+                user_id: user.id,
+                read_at: nowIso,
+                ...(dismiss ? { dismissed_at: nowIso } : {}),
+              },
+              { onConflict: "notification_id,user_id" },
+            );
+        }
+      }
     },
     onSuccess: () => {
       if (signedIn) {
@@ -169,7 +253,30 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
         saveAnonReadIds(next);
         return;
       }
-      await markAllReadFn({ data: { notificationIds: ids } });
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      try {
+        await markAllReadFn({
+          data: { accessToken: session?.access_token, notificationIds: ids },
+        });
+      } catch {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const nowIso = new Date().toISOString();
+          await (supabase as any).from("user_notification_reads").upsert(
+            ids.map((id) => ({
+              notification_id: id,
+              user_id: user.id,
+              read_at: nowIso,
+              dismissed_at: nowIso,
+            })),
+            { onConflict: "notification_id,user_id" },
+          );
+        }
+      }
     },
     onSuccess: () => {
       if (signedIn) {
@@ -314,7 +421,8 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
             <div className="flex items-center gap-1.5">
               <Sparkles className="size-4 text-primary" />
               <span className="text-xs font-semibold text-primary">
-                Version update{urgentVersionBanner.app_version ? ` · ${urgentVersionBanner.app_version}` : ""}
+                Version update
+                {urgentVersionBanner.app_version ? ` · ${urgentVersionBanner.app_version}` : ""}
               </span>
             </div>
             <button
@@ -352,7 +460,9 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
                 <a
                   href={urgentVersionBanner.action_url}
                   target={urgentVersionBanner.action_url.startsWith("http") ? "_blank" : undefined}
-                  rel={urgentVersionBanner.action_url.startsWith("http") ? "noreferrer" : undefined}
+                  rel={
+                    urgentVersionBanner.action_url.startsWith("http") ? "noreferrer" : undefined
+                  }
                   onClick={() => {
                     setDismissedBannerIds((prev) => new Set(prev).add(urgentVersionBanner.id));
                     markOneMutation.mutate({ id: urgentVersionBanner.id, dismiss: true });
