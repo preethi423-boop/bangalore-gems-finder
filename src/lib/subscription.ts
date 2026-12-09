@@ -1,3 +1,6 @@
+export const MIN_FREE_TRIAL_DAYS = 1;
+export const MAX_FREE_TRIAL_DAYS = 365;
+
 export type AccessInput = {
   paidMode: boolean;
   admin: boolean;
@@ -21,7 +24,8 @@ export function getFirstLoginTrialEndsAt(firstLoginAt?: string | null, trialDura
   if (!firstLoginAt) return null;
   const loginMs = Date.parse(firstLoginAt);
   if (!Number.isFinite(loginMs)) return null;
-  const safeDays = Number.isFinite(trialDurationDays) && trialDurationDays > 0 ? trialDurationDays : 2;
+  const safeDays =
+    Number.isFinite(trialDurationDays) && trialDurationDays >= 0 ? trialDurationDays : 2;
   return loginMs + safeDays * 24 * 60 * 60 * 1000;
 }
 
@@ -54,6 +58,23 @@ export function hasSubscriptionAccess(input: AccessInput, now = Date.now()) {
   return Boolean(input.trialEndsAt) && Date.parse(input.trialEndsAt ?? "") > now;
 }
 
+export function validFreeTrialDays(trialDays: number): boolean {
+  return (
+    Number.isInteger(trialDays) &&
+    trialDays >= MIN_FREE_TRIAL_DAYS &&
+    trialDays <= MAX_FREE_TRIAL_DAYS
+  );
+}
+
+export function validUserFreeDaysOverride(customDays: number | null): boolean {
+  if (customDays === null) return true;
+  return Number.isInteger(customDays) && customDays >= 0 && customDays <= MAX_FREE_TRIAL_DAYS;
+}
+
 export function validSubscriptionSettings(trialDays: number, monthly: number | null, yearly: number | null, paid: boolean) {
-  return Number.isInteger(trialDays) && trialDays >= 1 && trialDays <= 15 && [monthly, yearly].every(value => value === null || (Number.isFinite(value) && value > 0)) && (!paid || (monthly !== null && yearly !== null));
+  return (
+    validFreeTrialDays(trialDays) &&
+    [monthly, yearly].every((value) => value === null || (Number.isFinite(value) && value > 0)) &&
+    (!paid || (monthly !== null && yearly !== null))
+  );
 }
