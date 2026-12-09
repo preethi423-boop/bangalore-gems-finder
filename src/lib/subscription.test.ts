@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  getFirstLoginTrialEndsAt,
   hasSubscriptionAccess,
   showAdminNavigation,
   validFreeTrialDays,
   validSubscriptionSettings,
+  validUserFreeDaysOverride,
 } from "./subscription";
 
 describe("subscription access", () => {
@@ -34,6 +36,19 @@ describe("subscription access", () => {
       expect(validFreeTrialDays(days)).toBe(false);
       expect(validSubscriptionSettings(days, null, null, false)).toBe(false);
     }
+  });
+  it("validates per-user custom free days overrides (null or 0..365)", () => {
+    expect(validUserFreeDaysOverride(null)).toBe(true);
+    expect(validUserFreeDaysOverride(0)).toBe(true);
+    expect(validUserFreeDaysOverride(30)).toBe(true);
+    expect(validUserFreeDaysOverride(365)).toBe(true);
+    expect(validUserFreeDaysOverride(-1)).toBe(false);
+    expect(validUserFreeDaysOverride(366)).toBe(false);
+    expect(validUserFreeDaysOverride(2.5)).toBe(false);
+  });
+  it("computes first-login trial expiration including 0-day override", () => {
+    expect(getFirstLoginTrialEndsAt("2026-10-10T00:00:00Z", 0)).toBe(now);
+    expect(getFirstLoginTrialEndsAt("2026-10-10T00:00:00Z", 30)).toBe(now + 30 * 86400000);
   });
   it("requires both positive prices before paid mode", () => {
     expect(validSubscriptionSettings(2, null, 500, true)).toBe(false);
