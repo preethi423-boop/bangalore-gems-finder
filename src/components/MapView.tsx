@@ -76,6 +76,8 @@ type Props = {
   onPoiSelect?: (placeId: string) => void;
   routePolyline?: string | null;
   threeD?: boolean;
+  satellite?: boolean;
+  onSatelliteChange?: (value: boolean) => void;
 };
 
 export function MapView({
@@ -86,6 +88,8 @@ export function MapView({
   onPoiSelect,
   routePolyline,
   threeD,
+  satellite: controlledSatellite,
+  onSatelliteChange,
 }: Props) {
   const el = useRef<HTMLDivElement | null>(null);
   const map = useRef<any>(null);
@@ -99,7 +103,17 @@ export function MapView({
   const latestMarkersRef = useRef<{ main?: PlaceLite | null; markers: MapMarker[] }>({ main, markers });
   latestMarkersRef.current = { main, markers };
   const [mapReady, setMapReady] = useState(false);
-  const [satellite, setSatellite] = useState(false);
+  const [internalSatellite, setInternalSatellite] = useState(false);
+  const isControlledSatellite = typeof controlledSatellite === "boolean";
+  const satellite = isControlledSatellite ? controlledSatellite : internalSatellite;
+  const setSatellite = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(satelliteRef.current) : next;
+    if (isControlledSatellite) {
+      onSatelliteChange?.(resolved);
+    } else {
+      setInternalSatellite(resolved);
+    }
+  };
   const satelliteRef = useRef(satellite);
   satelliteRef.current = satellite;
   // Set client-side only to avoid an SSR hydration mismatch.
@@ -290,16 +304,18 @@ export function MapView({
         </div>
       ) : null}
       <div ref={el} className="h-full w-full" aria-label="Map of the selected place" />
-      <button
-        type="button"
-        onClick={() => setSatellite((s) => !s)}
-        aria-pressed={satellite}
-        title={satellite ? "Switch to normal map" : "Switch to satellite view"}
-        className="absolute right-3 top-[3.75rem] z-10 inline-flex items-center gap-2 rounded-full border border-border bg-card/90 px-3 py-2 text-xs font-semibold text-card-foreground shadow-[var(--shadow-card)] backdrop-blur transition-colors hover:bg-accent"
-      >
-        {satellite ? <MapIcon className="size-4" /> : <Satellite className="size-4" />}
-        {satellite ? "Normal" : "Satellite"}
-      </button>
+      {!isControlledSatellite ? (
+        <button
+          type="button"
+          onClick={() => setSatellite((s) => !s)}
+          aria-pressed={satellite}
+          title={satellite ? "Switch to normal map" : "Switch to satellite view"}
+          className="absolute right-3 top-[3.75rem] z-10 inline-flex items-center gap-2 rounded-full border border-border bg-card/90 px-3 py-2 text-xs font-semibold text-card-foreground shadow-[var(--shadow-card)] backdrop-blur transition-colors hover:bg-accent"
+        >
+          {satellite ? <MapIcon className="size-4" /> : <Satellite className="size-4" />}
+          {satellite ? "Normal" : "Satellite"}
+        </button>
+      ) : null}
       {legend.length ? (
         <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-xl border border-border bg-card/90 p-2 text-[11px] shadow-[var(--shadow-card)] backdrop-blur">
           <p className="mb-1 font-semibold text-card-foreground">Map legend</p>
