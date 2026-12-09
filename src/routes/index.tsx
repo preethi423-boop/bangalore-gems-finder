@@ -677,8 +677,23 @@ function Index() {
       if (version !== requestVersion.current) return;
       setRoute(r);
       setTourPlan(null);
-      setRouteStops([`EV charging: ${r.evStation?.name}`, `Visit: ${destinationName}`]);
-      setRouteWaypoints(r.evStation ? [{ lat: r.evStation.lat, lng: r.evStation.lng }] : []);
+      const evStopsList =
+        r.evStops && r.evStops.length > 0
+          ? r.evStops
+          : r.evStation
+            ? [{ place: r.evStation }]
+            : [];
+      setRouteStops([
+        ...evStopsList.map((stop) =>
+          stop.checkpointKm
+            ? `EV charging (${stop.checkpointKm} km): ${stop.place.name}`
+            : `EV charging: ${stop.place.name}`,
+        ),
+        `Visit: ${destinationName}`,
+      ]);
+      setRouteWaypoints(
+        evStopsList.map((stop) => ({ lat: stop.place.lat, lng: stop.place.lng })),
+      );
       setPlanRouteOn(false);
       setError(null);
       setSheet("half");
@@ -1138,10 +1153,19 @@ function Index() {
       ]
     : [];
   const tourMarkerIds = new Set(tourMarkers.map((m) => m.id));
+  const routeEvStations = route?.evStations?.length
+    ? route.evStations
+    : route?.evStation
+      ? [route.evStation]
+      : [];
+  const routeEvIds = new Set(routeEvStations.map((s) => s.id));
   const markers: MapMarker[] = tourMarkers.length
     ? [...tourMarkers, ...baseMarkers.filter((p) => !tourMarkerIds.has(p.id))]
-    : route?.evStation
-      ? [{ ...route.evStation, kind: "evcar" }, ...baseMarkers.filter((p) => p.id !== route.evStation?.id)]
+    : routeEvStations.length
+      ? [
+          ...routeEvStations.map((s) => ({ ...s, kind: "evcar" as const })),
+          ...baseMarkers.filter((p) => !routeEvIds.has(p.id)),
+        ]
       : baseMarkers;
 
   const routePanel = route ? (
@@ -1160,7 +1184,9 @@ function Index() {
               ? tourPlan.includeEV
                 ? `Top ${tourPlan.topPlaces.length} rated spots along path · ${tourPlan.evStations.length} EV ${tourPlan.evStations.length === 1 ? "station" : "stations"} (every ${tourPlan.evIntervalKm} km)`
                 : `Top ${tourPlan.topPlaces.length} rated spots along path`
-              : "From your current location"}
+              : route.evIntervalKm && route.evStations?.length
+                ? `From your current location · ${route.evStations.length} EV ${route.evStations.length === 1 ? "station" : "stations"} (every ${route.evIntervalKm} km)`
+                : "From your current location"}
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs font-medium text-foreground">
@@ -1237,7 +1263,13 @@ function Index() {
           EV charging stations are added every {tourPlan.evIntervalKm} km along your route. Driving time excludes sightseeing and charging stops.
         </p>
       ) : null}
-      {route.evStation ? <p className="mt-2 text-xs text-muted-foreground">Total driving time includes the charging detour, not charging or waiting time. Confirm connector compatibility and station availability before travelling.</p> : null}
+      {route.evStation ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {route.evIntervalKm && route.evStations?.length
+            ? `EV charging stations are added every ${route.evIntervalKm} km for trips over 120 km. Total driving time includes charging detours, not charging or waiting time. Confirm connector compatibility and station availability before travelling.`
+            : "Total driving time includes the charging detour, not charging or waiting time. Confirm connector compatibility and station availability before travelling."}
+        </p>
+      ) : null}
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {route.fareEstimates.map((fare) => (
           <div key={fare.type} className="rounded-md border border-border bg-card px-3 py-2">
