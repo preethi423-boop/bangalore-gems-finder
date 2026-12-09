@@ -3,12 +3,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Loader2, Trash2, Plus, MapPin, LogOut, ShieldAlert } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/hooks/useAuth";
+import { clearReturningUserAutoLogin, useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SubscriptionAdmin } from "@/components/SubscriptionAdmin";
+import { AdminSubscribersPanel } from "@/components/AdminSubscribersPanel";
+import { AdminFreeUsersPanel } from "@/components/AdminFreeUsersPanel";
+import { AdminPromoCodesPanel } from "@/components/AdminPromoCodesPanel";
 import { AdminDeletionRequestsPanel } from "@/components/AdminDeletionRequestsPanel";
 import { AdminNotificationsPanel } from "@/components/AdminNotificationsPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,17 +19,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
     meta: [
-      { title: "Admin dashboard — Namma Spot" },
+      { title: "Admin dashboard – Namma Spot" },
       {
         name: "description",
         content:
-          "Manage Namma Spot subscription prices, free trials, free access, notifications, account deletion requests and sponsored promotions with a live visitor preview.",
+          "Manage Namma Spot subscription prices, paid subscribers, free users, notifications, promo codes, account deletion requests and sponsored promotions.",
       },
-      { property: "og:title", content: "Admin dashboard — Namma Spot" },
+      { property: "og:title", content: "Admin dashboard – Namma Spot" },
       {
         property: "og:description",
         content:
-          "Manage subscription access, notifications, account deletion requests and promotions with a live visitor preview in Namma Spot.",
+          "Manage subscription access, paid subscribers, free users, notifications, promo codes, account deletion requests and promotions in Namma Spot.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -102,6 +105,7 @@ function AdminPage() {
   });
 
   const signOut = async () => {
+    clearReturningUserAutoLogin();
     await queryClient.cancelQueries();
     queryClient.clear();
     await supabase.auth.signOut();
@@ -123,8 +127,8 @@ function AdminPage() {
           <ShieldAlert className="mx-auto size-6 text-destructive" />
           <h1 className="mt-2 text-base font-semibold">Admins only</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            This account can't manage promotions. The first account created on this app is the
-            admin.
+            This account can't manage subscriptions or promo codes. The first account created on
+            this app is the admin.
           </p>
           <div className="mt-4 flex justify-center gap-2">
             <Button variant="secondary" size="sm" onClick={signOut}>
@@ -146,7 +150,8 @@ function AdminPage() {
           <div>
             <h1 className="text-2xl font-semibold">Admin dashboard</h1>
             <p className="text-sm text-muted-foreground">
-              Namma Spot · Access, notifications, deletion requests &amp; promotions
+              Namma Spot · Access, paid subscribers, free users, notifications, promo codes,
+              deletion requests &amp; promotions
             </p>
           </div>
           <div className="flex gap-2">
@@ -164,12 +169,18 @@ function AdminPage() {
         <Tabs defaultValue="access" className="mt-6">
           <TabsList aria-label="Administration sections" className="flex-wrap h-auto">
             <TabsTrigger value="access">Subscription access</TabsTrigger>
+            <TabsTrigger value="subscribers">Paid subscribers</TabsTrigger>
+            <TabsTrigger value="free-users">Free users</TabsTrigger>
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
+            <TabsTrigger value="promo-codes">Promo codes</TabsTrigger>
             <TabsTrigger value="deletion-requests">Deletion requests</TabsTrigger>
             <TabsTrigger value="promotions">Promotions</TabsTrigger>
           </TabsList>
           <TabsContent value="access">{user ? <SubscriptionAdmin userId={user.id} /> : null}</TabsContent>
+          <TabsContent value="subscribers"><AdminSubscribersPanel /></TabsContent>
+          <TabsContent value="free-users" className="mt-5"><AdminFreeUsersPanel /></TabsContent>
           <TabsContent value="notifications" className="mt-5"><AdminNotificationsPanel /></TabsContent>
+          <TabsContent value="promo-codes"><AdminPromoCodesPanel /></TabsContent>
           <TabsContent value="deletion-requests" className="mt-5"><AdminDeletionRequestsPanel /></TabsContent>
           <TabsContent value="promotions" className="max-w-2xl">
             <form
