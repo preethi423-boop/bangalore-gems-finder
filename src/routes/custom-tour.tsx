@@ -413,10 +413,47 @@ function CustomTourPage() {
   });
 
   const handleViewOnMap = () => {
-    if (builtPlan && destination && origin) {
+    if (builtPlan && destination) {
       const existing = loadCustomTourPlan();
-      if (existing) {
+      if (
+        existing &&
+        existing.destination.id === destination.id &&
+        existing.plan.polyline === builtPlan.polyline
+      ) {
         saveCustomTourPlan(existing, true);
+      } else {
+        const saved: SavedCustomTourPlan = {
+          id: existing?.id ?? `custom-${Date.now()}`,
+          savedAt: new Date().toISOString(),
+          destination,
+          origin: origin ?? { lat: destination.lat, lng: destination.lng },
+          routeMode,
+          startAtDestination,
+          selectedPlaces,
+          includeEV: routeMode === "origin_to_destination" ? includeEV : false,
+          optimizeOrder,
+          plan: {
+            distanceMeters: builtPlan.distanceMeters,
+            durationSeconds: builtPlan.durationSeconds,
+            distanceText: builtPlan.distanceText,
+            durationText: builtPlan.durationText,
+            polyline: builtPlan.polyline,
+            fareEstimates: builtPlan.fareEstimates,
+            tourStops: builtPlan.tourStops,
+            topPlaces: builtPlan.topPlaces,
+            evStations: builtPlan.evStations,
+            evIntervalKm: builtPlan.evIntervalKm,
+            includeEV: builtPlan.includeEV,
+            includeAtDestination: builtPlan.includeAtDestination,
+            destinationSpots: builtPlan.destinationSpots,
+            isLongJourney: builtPlan.isLongJourney,
+            hotelOptions: builtPlan.hotelOptions,
+            categories: builtPlan.categories,
+            isCustom: true,
+            routeMode,
+          },
+        };
+        saveCustomTourPlan(saved, true);
       }
     }
     navigate({ to: "/" });
