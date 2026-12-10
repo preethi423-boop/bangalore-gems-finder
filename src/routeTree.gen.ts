@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CustomTourRouteImport } from './routes/custom-tour'
 import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
@@ -30,6 +31,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomTourRoute = CustomTourRouteImport.update({
+  id: '/custom-tour',
+  path: '/custom-tour',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeleteAccountRoute = DeleteAccountRouteImport.update({
@@ -62,6 +68,7 @@ const ApiPublicRazorpayWebhookRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
@@ -71,6 +78,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
@@ -82,6 +90,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/subscription': typeof SubscriptionRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
@@ -93,6 +102,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/custom-tour'
     | '/delete-account'
     | '/subscription'
     | '/admin'
@@ -102,6 +112,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/custom-tour'
     | '/delete-account'
     | '/subscription'
     | '/admin'
@@ -112,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/custom-tour'
     | '/delete-account'
     | '/subscription'
     | '/_authenticated/admin'
@@ -123,6 +135,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  CustomTourRoute: typeof CustomTourRoute
   DeleteAccountRoute: typeof DeleteAccountRoute
   SubscriptionRoute: typeof SubscriptionRoute
   ApiPublicExploreRoute: typeof ApiPublicExploreRoute
@@ -150,6 +163,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/custom-tour': {
+      id: '/custom-tour'
+      path: '/custom-tour'
+      fullPath: '/custom-tour'
+      preLoaderRoute: typeof CustomTourRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/delete-account': {
@@ -205,6 +225,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  CustomTourRoute: CustomTourRoute,
   DeleteAccountRoute: DeleteAccountRoute,
   SubscriptionRoute: SubscriptionRoute,
   ApiPublicExploreRoute: ApiPublicExploreRoute,
