@@ -488,7 +488,7 @@ function CustomTourPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
       {/* Top sticky header */}
       <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -1026,7 +1026,7 @@ function CustomTourPage() {
                         Clear
                       </button>
                     </div>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div className="mt-2 max-h-[140px] space-y-2 overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
                       {extraResults.map((place) => {
                         const added = selectedIds.has(place.id);
                         return (
@@ -1084,13 +1084,26 @@ function CustomTourPage() {
                   the search bar above to add any place manually.
                 </div>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-border bg-card/60 p-2.5 shadow-sm">
+                  <div className="mb-2 flex items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground">
+                    <span>
+                      {filteredCandidates.length}{" "}
+                      {filteredCandidates.length === 1 ? "place" : "places"} available
+                    </span>
+                    {filteredCandidates.length > 2 ? (
+                      <span>Scroll to browse more</span>
+                    ) : null}
+                  </div>
+                  <div
+                    className="max-h-[340px] space-y-2.5 overflow-y-scroll pr-1.5 [scrollbar-gutter:stable]"
+                    aria-label="Selectable tour places"
+                  >
                   {filteredCandidates.map((cand: CustomTourCandidate) => {
                     const added = selectedIds.has(cand.place.id);
                     return (
                       <article
                         key={cand.place.id}
-                        className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
+                        className={`min-w-0 flex flex-col justify-between rounded-xl border p-3 transition ${
                           added
                             ? "border-primary bg-primary/5 shadow-sm"
                             : "border-border bg-card hover:border-primary/40"
@@ -1098,7 +1111,7 @@ function CustomTourPage() {
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-semibold leading-snug text-foreground">
+                            <h3 className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-foreground">
                               {cand.place.name}
                             </h3>
                             <Button
@@ -1175,6 +1188,7 @@ function CustomTourPage() {
                       </article>
                     );
                   })}
+                  </div>
                 </div>
               )}
             </div>
@@ -1255,7 +1269,7 @@ function CustomTourPage() {
                     or meditation place to build your custom tour plan.
                   </div>
                 ) : (
-                  <ol className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
+                  <ol className="mt-3 max-h-[116px] space-y-2 overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
                     {selectedPlaces.map((place, idx) => (
                       <li
                         key={`sel-${place.id}`}
