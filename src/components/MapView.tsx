@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Map as MapIcon, Satellite, X } from "lucide-react";
 import { getDefaultMapsKey, type PlaceLite } from "@/lib/places.functions";
+import { decodePolyline } from "@/lib/tour-route";
 import {
   activeUserKey,
   effectiveMapsKey,
@@ -162,9 +163,9 @@ export function MapView({
   }, []);
 
   useEffect(() => {
-    if (!map.current) return;
+    if (!map.current || routePolyline) return;
     map.current.panTo(center);
-  }, [center.lat, center.lng]);
+  }, [center.lat, center.lng, routePolyline]);
 
   // Swap to a tilted 3D aerial view once a place is selected.
   useEffect(() => {
@@ -194,6 +195,11 @@ export function MapView({
         raf = window.setTimeout(apply, 200) as unknown as number;
         return;
       }
+      if (routePolyline) {
+        map.current.setTilt(0);
+        map.current.setHeading(0);
+        return;
+      }
       if (threeD) {
         map.current.setCenter(center);
         map.current.setZoom(19);
@@ -214,7 +220,7 @@ export function MapView({
     };
     apply();
     return () => clearTimeout(raf);
-  }, [threeD, center.lat, center.lng]);
+  }, [threeD, center.lat, center.lng, routePolyline]);
 
   const markersSignature = useMemo(() => {
     const mainKey = main ? `main:${main.id}:${main.lat}:${main.lng}:${main.name}` : "";
@@ -261,13 +267,16 @@ export function MapView({
   }, [mapReady, markersSignature]);
 
   useEffect(() => {
-    if (!map.current || !window.google?.maps?.geometry) return;
+    if (!mapReady || !map.current || !window.google?.maps) return;
     if (line.current) {
       line.current.setMap(null);
       line.current = null;
     }
     if (!routePolyline) return;
-    const path = window.google.maps.geometry.encoding.decodePath(routePolyline);
+    const path = window.google.maps.geometry?.encoding?.decodePath
+      ? window.google.maps.geometry.encoding.decodePath(routePolyline)
+      : decodePolyline(routePolyline);
+    if (!path || path.length === 0) return;
     line.current = new window.google.maps.Polyline({
       path,
       map: map.current,
@@ -278,7 +287,7 @@ export function MapView({
     const bounds = new window.google.maps.LatLngBounds();
     path.forEach((pt: any) => bounds.extend(pt));
     map.current.fitBounds(bounds, 60);
-  }, [routePolyline]);
+  }, [mapReady, routePolyline]);
 
   return (
     <div className="relative h-full w-full">
