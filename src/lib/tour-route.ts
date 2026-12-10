@@ -665,7 +665,17 @@ export function rankCustomTourCandidates(
     });
   }
 
-  return Array.from(byId.values()).sort((a, b) => {
+  const all = Array.from(byId.values());
+  const nearby = all.filter((item) => {
+    if (item.distanceFromDestKm <= 120) return true;
+    if (hasPath && path && cumMeters) {
+      const projected = projectOntoPath(item.place, path, cumMeters);
+      return projected.offsetMeters <= 60000;
+    }
+    return false;
+  });
+  const pool = nearby.length >= 3 ? nearby : all;
+  return pool.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     return (b.place.rating ?? 0) - (a.place.rating ?? 0);
   });
