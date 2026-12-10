@@ -363,8 +363,8 @@ function CustomTourPage() {
         includeEV: routeMode === "origin_to_destination" ? includeEV : false,
         optimizeOrder,
         plan: {
-          distanceMeters: plan.distanceMeters,
-          durationSeconds: plan.durationSeconds,
+          distanceMeters: plan.distanceMeters ?? 0,
+          durationSeconds: plan.durationSeconds ?? 0,
           distanceText: plan.distanceText,
           durationText: plan.durationText,
           polyline: plan.polyline,
@@ -433,8 +433,8 @@ function CustomTourPage() {
           includeEV: routeMode === "origin_to_destination" ? includeEV : false,
           optimizeOrder,
           plan: {
-            distanceMeters: builtPlan.distanceMeters,
-            durationSeconds: builtPlan.durationSeconds,
+            distanceMeters: builtPlan.distanceMeters ?? 0,
+            durationSeconds: builtPlan.durationSeconds ?? 0,
             distanceText: builtPlan.distanceText,
             durationText: builtPlan.durationText,
             polyline: builtPlan.polyline,
