@@ -819,7 +819,7 @@ function Index() {
     setTourPanelOpen(true);
     setSavedTourNotice(`Loaded saved plan "${item.name}".`);
     setError(null);
-    setSheet("full");
+    setSheet("half");
   }, []);
 
   const handleStartSavedTourPlan = useCallback((item: SavedTourPlanRecord) => {
@@ -934,7 +934,7 @@ function Index() {
     setSavedTourPlans(listSavedTourPlans());
     setTourPanelOpen(true);
     setError(null);
-    setSheet("full");
+    setSheet("half");
   }, []);
 
   const planTourMutation = useMutation({
@@ -1705,7 +1705,11 @@ function Index() {
             type="button"
             size="sm"
             variant={tourPlan?.isCustom ? "default" : "outline"}
-            className="gap-1.5 border-primary/50 text-primary hover:bg-primary/10"
+            className={
+              tourPlan?.isCustom
+                ? "gap-1.5"
+                : "gap-1.5 border-primary/50 text-primary hover:bg-primary/10"
+            }
             onClick={() => void openCustomTourBuilder()}
           >
             <SlidersHorizontal className="size-4" />
