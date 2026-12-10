@@ -525,7 +525,7 @@ function CustomTourPage() {
   };
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
+    <div className="min-h-screen w-full max-w-[100vw] overflow-x-clip bg-background text-foreground">
       {/* Top sticky header */}
       <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -603,7 +603,7 @@ function CustomTourPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-5 pb-28">
+      <main className="mx-auto w-full max-w-6xl overflow-x-clip px-3 py-5 pb-28 sm:px-4">
         {savedPlansOpen ? (
           <section className="mb-5 rounded-2xl border border-border bg-card p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
@@ -777,9 +777,9 @@ function CustomTourPage() {
             ) : null}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="flex w-full min-w-0 flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* LEFT COLUMN: Category explorer + discovered places */}
-            <div className="min-w-0 space-y-4">
+            <div className="w-full min-w-0 space-y-4">
               {/* Built Plan Result Banner (appears after clicking Save) */}
               {builtPlan ? (
                 <section className="rounded-2xl border-2 border-primary/40 bg-card p-4 shadow-sm">
@@ -924,7 +924,7 @@ function CustomTourPage() {
               ) : null}
 
               {/* Category selector bar */}
-              <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <section className="w-full min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-semibold">
@@ -1016,22 +1016,22 @@ function CustomTourPage() {
                 </div>
 
                 {/* Filter + custom search */}
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  <div className="relative">
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="relative min-w-0">
                     <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={filterText}
                       onChange={(e) => setFilterText(e.target.value)}
                       placeholder="Filter discovered places..."
-                      className="pl-9 text-xs"
+                      className="w-full pl-9 text-xs"
                     />
                   </div>
-                  <form onSubmit={handleExtraPlaceSearch} className="flex gap-1.5">
+                  <form onSubmit={handleExtraPlaceSearch} className="flex min-w-0 gap-1.5">
                     <Input
                       value={extraSearchQuery}
                       onChange={(e) => setExtraSearchQuery(e.target.value)}
                       placeholder={`Search & add any spot near ${destination.name}...`}
-                      className="text-xs"
+                      className="min-w-0 flex-1 text-xs"
                     />
                     <Button
                       type="submit"
@@ -1121,7 +1121,7 @@ function CustomTourPage() {
                   the search bar above to add any place manually.
                 </div>
               ) : (
-                <div className="rounded-2xl border border-border bg-card/60 p-2.5 shadow-sm">
+                <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-border bg-card/60 p-2.5 shadow-sm">
                   <div className="mb-2 flex items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground">
                     <span>
                       {filteredCandidates.length}{" "}
@@ -1140,15 +1140,15 @@ function CustomTourPage() {
                     return (
                       <article
                         key={cand.place.id}
-                        className={`min-w-0 flex flex-col justify-between rounded-xl border p-3 transition ${
+                        className={`w-full min-w-0 overflow-hidden flex flex-col justify-between rounded-xl border p-3 transition ${
                           added
                             ? "border-primary bg-primary/5 shadow-sm"
                             : "border-border bg-card hover:border-primary/40"
                         }`}
                       >
-                        <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <h3 className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-foreground">
+                        <div className="min-w-0">
+                          <div className="flex min-w-0 items-start justify-between gap-2">
+                            <h3 className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground">
                               {cand.place.name}
                             </h3>
                             <Button
@@ -1318,7 +1318,7 @@ function CustomTourPage() {
                           {idx + 1}
                         </span>
                         <div className="min-w-0 flex-1 overflow-hidden">
-                          <p className="truncate font-medium text-foreground">{place.name}</p>
+                          <p className="line-clamp-2 break-words [overflow-wrap:anywhere] font-medium leading-snug text-foreground">{place.name}</p>
                           {place.rating ? (
                             <p className="text-[10px] text-muted-foreground">
                               ★ {place.rating.toFixed(1)}
