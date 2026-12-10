@@ -777,7 +777,7 @@ function CustomTourPage() {
             ) : null}
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* LEFT COLUMN: Category explorer + discovered places */}
             <div className="min-w-0 space-y-4">
               {/* Built Plan Result Banner (appears after clicking Save) */}
@@ -1132,7 +1132,7 @@ function CustomTourPage() {
                     ) : null}
                   </div>
                   <div
-                    className="max-h-[340px] space-y-2.5 overflow-y-scroll pr-1.5 [scrollbar-gutter:stable]"
+                    className="max-h-[340px] min-w-0 w-full space-y-2.5 overflow-x-hidden overflow-y-scroll pr-1.5 [scrollbar-gutter:stable]"
                     aria-label="Selectable tour places"
                   >
                   {filteredCandidates.map((cand: CustomTourCandidate) => {
@@ -1231,9 +1231,9 @@ function CustomTourPage() {
             </div>
 
             {/* RIGHT COLUMN: Sticky Custom Plan Builder & Save Panel */}
-            <aside className="lg:sticky lg:top-20 lg:self-start">
-              <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-                <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+            <aside className="min-w-0 w-full lg:sticky lg:top-20 lg:self-start">
+              <div className="min-w-0 w-full overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm">
+                <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border pb-3">
                   <div>
                     <h2 className="text-base font-semibold">Your Custom Plan</h2>
                     <p className="text-xs text-muted-foreground">
@@ -1259,41 +1259,43 @@ function CustomTourPage() {
                 </div>
 
                 {/* Route options */}
-                <div className="mt-3 space-y-2 rounded-xl border border-border bg-background p-3 text-xs">
-                  <label className="flex cursor-pointer items-center justify-between gap-2">
-                    <span className="font-medium">Find best optimized route order</span>
+                <div className="mt-3 min-w-0 space-y-2.5 rounded-xl border border-border bg-background p-3 text-xs">
+                  <label className="flex min-w-0 cursor-pointer items-center justify-between gap-3">
+                    <span className="min-w-0 flex-1 font-medium leading-snug">
+                      Find best optimized route order
+                    </span>
                     <input
                       type="checkbox"
                       checked={optimizeOrder}
                       onChange={(e) => setOptimizeOrder(e.target.checked)}
-                      className="size-4 accent-primary"
+                      className="size-4 shrink-0 cursor-pointer accent-primary"
                     />
                   </label>
 
                   {routeMode === "origin_to_destination" ? (
-                    <label className="flex cursor-pointer items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 font-medium">
-                        <Zap className="size-3.5 text-green-600" />
-                        Add EV stations (every 150 km)
+                    <label className="flex min-w-0 cursor-pointer items-center justify-between gap-3">
+                      <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 font-medium leading-snug">
+                        <Zap className="size-3.5 shrink-0 text-green-600" />
+                        <span className="min-w-0 break-words">Add EV stations (every 150 km)</span>
                       </span>
                       <input
                         type="checkbox"
                         checked={includeEV}
                         onChange={(e) => setIncludeEV(e.target.checked)}
-                        className="size-4 accent-primary"
+                        className="size-4 shrink-0 cursor-pointer accent-primary"
                       />
                     </label>
                   ) : (
-                    <label className="flex cursor-pointer items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 font-medium">
-                        <Navigation className="size-3.5 text-primary" />
-                        Start route at {destination.name}
+                    <label className="flex min-w-0 cursor-pointer items-center justify-between gap-3">
+                      <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 font-medium leading-snug">
+                        <Navigation className="size-3.5 shrink-0 text-primary" />
+                        <span className="min-w-0 break-words">Start route at {destination.name}</span>
                       </span>
                       <input
                         type="checkbox"
                         checked={startAtDestination}
                         onChange={(e) => setStartAtDestination(e.target.checked)}
-                        className="size-4 accent-primary"
+                        className="size-4 shrink-0 cursor-pointer accent-primary"
                       />
                     </label>
                   )}
@@ -1306,16 +1308,16 @@ function CustomTourPage() {
                     or meditation place to build your custom tour plan.
                   </div>
                 ) : (
-                  <ol className="mt-3 max-h-[116px] space-y-2 overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
+                  <ol className="mt-3 max-h-[116px] min-w-0 w-full space-y-2 overflow-x-hidden overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
                     {selectedPlaces.map((place, idx) => (
                       <li
                         key={`sel-${place.id}`}
-                        className="flex items-center gap-2 rounded-lg border border-border bg-background p-2 text-xs"
+                        className="flex min-w-0 w-full items-center gap-2 rounded-lg border border-border bg-background p-2 text-xs"
                       >
                         <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
                           {idx + 1}
                         </span>
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 overflow-hidden">
                           <p className="truncate font-medium text-foreground">{place.name}</p>
                           {place.rating ? (
                             <p className="text-[10px] text-muted-foreground">
