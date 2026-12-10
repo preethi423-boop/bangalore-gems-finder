@@ -24,8 +24,17 @@ import {
   pointAtDistance,
   rankAndSelectTopPlaces,
   rankDestinationPlaces,
+  CUSTOM_TOUR_CATEGORIES,
+  optimizeStopOrder,
+  projectOntoPath,
+  rankCustomTourCandidates,
   rankHotelsForRestStop,
   selectEVStationForCheckpoint,
+  type Coordinates,
+  type CustomTourCandidate,
+  type CustomTourCategory,
+  type CustomTourRouteMode,
+  type CustomTourScope,
   type DestinationSpot,
   type HotelRestOption,
   type TourCategory,
@@ -291,6 +300,8 @@ export type TourPlanResult = RouteResult & {
   isLongJourney: boolean;
   hotelOptions: HotelRestOption[];
   categories: TourCategory[];
+  isCustom?: boolean;
+  routeMode?: CustomTourRouteMode;
 };
 
 export async function computeEVRouteWithKey(
@@ -612,6 +623,336 @@ export async function computeTourRouteWithKey(
     isLongJourney,
     hotelOptions,
     categories: resolvedCategories,
+  };
+}
+
+
+export type CustomTourDiscoveryResult = {
+  candidates: CustomTourCandidate[];
+  baseRoute: RouteResult | null;
+  routeDistanceMeters: number;
+};
+
+/**
+ * Discovers famous & must-visit places across all 5 custom categories
+ * (famous, hill stations, waterfalls, temples, meditation) both around
+ * the destination and optionally along the corridor from origin to destination.
+ */
+export async function discoverCustomTourPlacesWithKey(
+  key: string,
+  origin: { lat: number; lng: number },
+  destination: PlaceLite,
+  options?: {
+    scope?: CustomTourScope;
+  },
+): Promise<CustomTourDiscoveryResult> {
+  explorationSignal();
+  const scope: CustomTourScope = options?.scope ?? "both";
+  let baseRoute: RouteResult | null = null;
+  let path: Coordinates[] = [origin, { lat: destination.lat, lng: destination.lng }];
+  let cumMeters = buildCumulativeDistances(path);
+  let routeDistanceMeters = cumMeters[cumMeters.length - 1] ?? 0;
+
+  if (scope !== "at_destination" && haversineMeters(origin, destination) > 5000) {
+    try {
+      baseRoute = await computeRouteWithKey(key, origin, destination, "DRIVE");
+      const decoded = decodePolyline(baseRoute.polyline);
+      if (decoded.length >= 2) {
+        path = decoded;
+        cumMeters = buildCumulativeDistances(path);
+      }
+      routeDistanceMeters = baseRoute.distanceMeters ?? (cumMeters[cumMeters.length - 1] ?? 0);
+    } catch {
+      baseRoute = null;
+    }
+  }
+
+  const destCenter = { lat: destination.lat, lng: destination.lng };
+  const destTasks =
+    scope === "along_route"
+      ? []
+      : CUSTOM_TOUR_CATEGORIES.map((cat) =>
+          searchPlacesNearPointWithKey(key, cat.destinationQuery, destCenter, 25000, 10)
+            .then((places) =>
+              places.map((place) => ({
+                place,
+                category: cat.key,
+                placement: "at_destination" as const,
+              })),
+            )
+            .catch(() => [] as Array<{ place: PlaceLite; category: CustomTourCategory; placement: "at_destination" }>),
+        );
+
+  const samplePoints =
+    scope === "at_destination" || routeDistanceMeters < 15000
+      ? []
+      : getTourSamplePoints(path, cumMeters, 3);
+  const corridorRadius = Math.min(25000, Math.max(8000, Math.round(routeDistanceMeters * 0.14)));
+
+  const corridorTasks = samplePoints.flatMap((pt) =>
+    CUSTOM_TOUR_CATEGORIES.map((cat) =>
+      searchPlacesNearPointWithKey(key, cat.query, pt, corridorRadius, 6)
+        .then((places) =>
+          places.map((place) => ({
+            place,
+            category: cat.key,
+            placement: "along_route" as const,
+          })),
+        )
+        .catch(() => [] as Array<{ place: PlaceLite; category: CustomTourCategory; placement: "along_route" }>),
+    ),
+  );
+
+  const batches = await Promise.all([...destTasks, ...corridorTasks]);
+  const candidates = rankCustomTourCandidates(
+    batches.flat(),
+    destination,
+    path,
+    cumMeters,
+  );
+
+  return {
+    candidates,
+    baseRoute,
+    routeDistanceMeters,
+  };
+}
+
+/**
+ * Builds a complete custom tour plan from user-selected places.
+ * Supports both:
+ * - "origin_to_destination": best route from origin through all chosen stops to destination
+ *   (with optional EV stations every 150 km and rest hotels for >10 hr drives)
+ * - "at_destination": best optimized sightseeing route visiting all chosen places at the destination
+ */
+export async function computeCustomTourRouteWithKey(
+  key: string,
+  origin: { lat: number; lng: number },
+  destination: PlaceLite,
+  selectedPlaces: PlaceLite[],
+  options?: {
+    routeMode?: CustomTourRouteMode;
+    includeEV?: boolean;
+    evIntervalKm?: number;
+    optimizeOrder?: boolean;
+    startAtDestination?: boolean;
+  },
+): Promise<TourPlanResult> {
+  explorationSignal();
+  const routeMode: CustomTourRouteMode = options?.routeMode ?? "origin_to_destination";
+  const includeEV = routeMode === "origin_to_destination" ? Boolean(options?.includeEV) : false;
+  const evIntervalKm = options?.evIntervalKm ?? 150;
+  const optimizeOrder = options?.optimizeOrder ?? true;
+  const startAtDestination = options?.startAtDestination ?? true;
+
+  if (routeMode === "at_destination") {
+    const startPoint: Coordinates = startAtDestination
+      ? { lat: destination.lat, lng: destination.lng }
+      : origin;
+    const orderedPlaces = optimizeOrder
+      ? optimizeStopOrder(startPoint, selectedPlaces)
+      : selectedPlaces;
+
+    if (orderedPlaces.length === 0) {
+      throw new Error("Select at least one place to build your destination route.");
+    }
+
+    const finalStop = orderedPlaces[orderedPlaces.length - 1];
+    const intermediates = orderedPlaces
+      .slice(0, -1)
+      .map((p) => ({ lat: p.lat, lng: p.lng }));
+
+    const finalRoute = await computeRouteWithKey(
+      key,
+      startPoint,
+      { lat: finalStop.lat, lng: finalStop.lng },
+      "DRIVE",
+      intermediates,
+    );
+
+    let cumulativeMeters = 0;
+    let prevCoord = startPoint;
+    const tourStops: TourStop[] = orderedPlaces.map((place, idx) => {
+      cumulativeMeters += haversineMeters(prevCoord, place);
+      prevCoord = place;
+      return {
+        kind: "place",
+        place,
+        distanceAlongKm: Math.round((cumulativeMeters / 1000) * 10) / 10,
+        rank: idx + 1,
+      };
+    });
+
+    return {
+      ...finalRoute,
+      tourStops,
+      topPlaces: orderedPlaces,
+      evStations: [],
+      evIntervalKm,
+      includeEV: false,
+      includeAtDestination: true,
+      destinationSpots: orderedPlaces.map((place, idx) => ({
+        place,
+        distanceFromDestKm:
+          Math.round((haversineMeters(destination, place) / 1000) * 10) / 10,
+        rank: idx + 1,
+      })),
+      isLongJourney: (finalRoute.durationSeconds ?? 0) > LONG_JOURNEY_THRESHOLD_SECONDS,
+      hotelOptions: [],
+      categories: ["all"],
+      isCustom: true,
+      routeMode: "at_destination",
+    };
+  }
+
+  // Full origin -> custom stops -> destination route
+  const orderedPlaces = optimizeOrder
+    ? optimizeStopOrder(origin, selectedPlaces, { lat: destination.lat, lng: destination.lng })
+    : selectedPlaces;
+
+  const initialRoute = await computeRouteWithKey(
+    key,
+    origin,
+    { lat: destination.lat, lng: destination.lng },
+    "DRIVE",
+    orderedPlaces.map((p) => ({ lat: p.lat, lng: p.lng })),
+  );
+
+  const decoded = decodePolyline(initialRoute.polyline);
+  const path =
+    decoded.length >= 2
+      ? decoded
+      : [origin, ...orderedPlaces.map((p) => ({ lat: p.lat, lng: p.lng })), { lat: destination.lat, lng: destination.lng }];
+  const cumMeters = buildCumulativeDistances(path);
+  const pathTotalMeters = cumMeters[cumMeters.length - 1] ?? 0;
+  const routeDistanceMeters = initialRoute.distanceMeters ?? pathTotalMeters;
+  const scaleRatio = routeDistanceMeters > 0 ? pathTotalMeters / routeDistanceMeters : 1;
+
+  const customStops: TourStop[] = orderedPlaces.map((place, idx) => {
+    const projected = projectOntoPath(place, path, cumMeters);
+    return {
+      kind: "place",
+      place,
+      distanceAlongKm: Math.round((projected.distanceAlongMeters / 1000) * 10) / 10,
+      rank: idx + 1,
+    };
+  });
+
+  const evStops: TourStop[] = [];
+  if (includeEV) {
+    const checkpointDistancesKm = getEVCheckpointDistancesKm(routeDistanceMeters, evIntervalKm);
+    const evBatches = await Promise.all(
+      checkpointDistancesKm.map(async (km) => {
+        const targetMeters = km * 1000 * scaleRatio;
+        const coord = pointAtDistance(path, cumMeters, targetMeters);
+        let stations = await searchPlacesNearPointWithKey(
+          key,
+          "electric car charging station",
+          coord,
+          15000,
+          8,
+        ).catch(() => [] as PlaceLite[]);
+        if (!stations.length) {
+          stations = await searchPlacesNearPointWithKey(
+            key,
+            "electric car charging station",
+            coord,
+            35000,
+            8,
+          ).catch(() => [] as PlaceLite[]);
+        }
+        return { km, coord, stations };
+      }),
+    );
+
+    const usedEVIds = new Set<string>([
+      destination.id,
+      ...orderedPlaces.map((p) => p.id),
+    ]);
+    for (const { km, coord, stations } of evBatches) {
+      const selected = selectEVStationForCheckpoint(coord, km, stations, usedEVIds);
+      if (selected) {
+        usedEVIds.add(selected.place.id);
+        evStops.push(selected);
+      }
+    }
+  }
+
+  const mergedStops =
+    evStops.length > 0 ? mergeTourStops(customStops, evStops, 25) : customStops;
+
+  const finalRoute =
+    evStops.length > 0
+      ? await computeRouteWithKey(
+          key,
+          origin,
+          { lat: destination.lat, lng: destination.lng },
+          "DRIVE",
+          mergedStops.map((s) => ({ lat: s.place.lat, lng: s.place.lng })),
+        )
+      : initialRoute;
+
+  const effectiveDurationSeconds = Math.max(
+    initialRoute.durationSeconds ?? 0,
+    finalRoute.durationSeconds ?? 0,
+  );
+  const isLongJourney = effectiveDurationSeconds > LONG_JOURNEY_THRESHOLD_SECONDS;
+  const hotelCheckpoints = isLongJourney
+    ? getHotelRestCheckpoints(effectiveDurationSeconds, routeDistanceMeters)
+    : [];
+
+  const hotelBatches = hotelCheckpoints.length
+    ? await Promise.all(
+        hotelCheckpoints.map(async (cp) => {
+          const targetMeters = cp.distanceKm * 1000 * scaleRatio;
+          const coord = pointAtDistance(path, cumMeters, targetMeters);
+          const hotels = await searchPlacesNearPointWithKey(
+            key,
+            "best rated hotel lodge stay",
+            coord,
+            18000,
+            8,
+          ).catch(() => [] as PlaceLite[]);
+          return { cp, coord, hotels };
+        }),
+      )
+    : [];
+
+  const usedHotelIds = new Set<string>([
+    destination.id,
+    ...mergedStops.map((s) => s.place.id),
+  ]);
+  const hotelOptions: HotelRestOption[] = [];
+  for (const { cp, coord, hotels } of hotelBatches) {
+    const ranked = rankHotelsForRestStop(
+      hotels,
+      coord,
+      cp.distanceKm,
+      cp.restStopIndex,
+      cp.approxHours,
+      usedHotelIds,
+      4,
+    );
+    for (const opt of ranked) {
+      usedHotelIds.add(opt.place.id);
+      hotelOptions.push(opt);
+    }
+  }
+
+  return {
+    ...finalRoute,
+    tourStops: mergedStops,
+    topPlaces: mergedStops.filter((s) => s.kind === "place").map((s) => s.place),
+    evStations: mergedStops.filter((s) => s.kind === "ev").map((s) => s.place),
+    evIntervalKm,
+    includeEV,
+    includeAtDestination: false,
+    destinationSpots: [],
+    isLongJourney,
+    hotelOptions,
+    categories: ["all"],
+    isCustom: true,
+    routeMode: "origin_to_destination",
   };
 }
 
