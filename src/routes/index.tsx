@@ -734,14 +734,20 @@ function Index() {
     listSavedTourPlans(),
   );
   const [savedTourNotice, setSavedTourNotice] = useState<string | null>(null);
+  const [currentTourPlanSaved, setCurrentTourPlanSaved] = useState(false);
+
+  useEffect(() => {
+    setCurrentTourPlanSaved(false);
+    setSavedTourNotice(null);
+  }, [tourPlan, details?.id]);
 
   const handleSaveCurrentTourPlan = useCallback(() => {
     if (!details || !tourPlan) return;
     const isCustom = Boolean(tourPlan.isCustom);
     const mode: CustomTourRouteMode =
       tourPlan.routeMode ?? (tourAtDestination ? "at_destination" : "origin_to_destination");
-    const stops =
-      tourPlan.tourStops;
+    const stops = tourPlan.tourStops ?? [];
+    const topPlaces = tourPlan.topPlaces ?? [];
     const record: SavedTourPlanRecord = {
       id: `${isCustom ? "custom" : "auto"}-${details.id}-${mode}-${stops.length}`,
       name: isCustom
@@ -755,9 +761,9 @@ function Index() {
       origin: null,
       routeMode: mode,
       startAtDestination: mode === "at_destination",
-      includeEV: tourPlan.includeEV,
+      includeEV: Boolean(tourPlan.includeEV),
       optimizeOrder: true,
-      selectedPlaces: tourPlan.topPlaces,
+      selectedPlaces: topPlaces,
       plan: {
         distanceMeters: tourPlan.distanceMeters ?? 0,
         durationSeconds: tourPlan.durationSeconds ?? 0,
@@ -766,21 +772,22 @@ function Index() {
         polyline: tourPlan.polyline,
         fareEstimates: tourPlan.fareEstimates,
         tourStops: stops,
-        topPlaces: tourPlan.topPlaces,
-        evStations: tourPlan.evStations,
+        topPlaces,
+        evStations: tourPlan.evStations ?? [],
         evIntervalKm: tourPlan.evIntervalKm,
-        includeEV: tourPlan.includeEV,
-        includeAtDestination: tourPlan.includeAtDestination,
-        destinationSpots: tourPlan.destinationSpots,
-        isLongJourney: tourPlan.isLongJourney,
-        hotelOptions: tourPlan.hotelOptions,
-        categories: tourPlan.categories,
+        includeEV: Boolean(tourPlan.includeEV),
+        includeAtDestination: Boolean(tourPlan.includeAtDestination),
+        destinationSpots: tourPlan.destinationSpots ?? [],
+        isLongJourney: Boolean(tourPlan.isLongJourney),
+        hotelOptions: tourPlan.hotelOptions ?? [],
+        categories: tourPlan.categories ?? [],
         isCustom,
         routeMode: mode,
       },
     };
     setSavedTourPlans(upsertSavedTourPlan(record));
-    setSavedTourNotice(`Saved "${record.name}" — pull it anytime from Saved Tour Plans.`);
+    setCurrentTourPlanSaved(true);
+    setSavedTourNotice(`Saved "${record.name}" to Saved Tour Plans.`);
   }, [details, tourAtDestination, tourPlan]);
 
   const handleLoadSavedTourPlan = useCallback((item: SavedTourPlanRecord) => {
@@ -1607,12 +1614,21 @@ function Index() {
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant={currentTourPlanSaved ? "secondary" : "outline"}
               className="gap-1.5"
               onClick={handleSaveCurrentTourPlan}
             >
-              <BookmarkCheck className="size-4 text-primary" />
-              Save plan
+              {currentTourPlanSaved ? (
+                <>
+                  <CircleCheck className="size-4 text-emerald-600" />
+                  Saved
+                </>
+              ) : (
+                <>
+                  <BookmarkCheck className="size-4 text-primary" />
+                  Save plan
+                </>
+              )}
             </Button>
             <Button
               size="sm"
@@ -1646,6 +1662,12 @@ function Index() {
           </div>
         ) : null}
       </div>
+
+      {savedTourNotice ? (
+        <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          {savedTourNotice}
+        </p>
+      ) : null}
 
       <div className="rounded-xl border border-border bg-background p-3.5">
         <p className="text-sm font-semibold">What would you like to include along the way?</p>
@@ -1700,20 +1722,6 @@ function Index() {
             onClick={() => toggleTourCategory("all")}
           >
             All
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={tourPlan?.isCustom ? "default" : "outline"}
-            className={
-              tourPlan?.isCustom
-                ? "gap-1.5"
-                : "gap-1.5 border-primary/50 text-primary hover:bg-primary/10"
-            }
-            onClick={() => void openCustomTourBuilder()}
-          >
-            <SlidersHorizontal className="size-4" />
-            Custom
           </Button>
         </div>
 
@@ -2175,11 +2183,6 @@ function Index() {
             Estimated fares only. Actual prices may vary with demand, waiting, tolls, and provider pricing.
           </p>
         </div>
-      ) : null}
-      {savedTourNotice ? (
-        <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-          {savedTourNotice}
-        </p>
       ) : null}
       {savedTourPlansCard}
     </div>

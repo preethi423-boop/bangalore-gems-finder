@@ -334,63 +334,8 @@ function CustomTourPage() {
     setSavedNotice(null);
   };
 
-  const buildCustomPlanMutation = useMutation({
-    mutationFn: async () => {
-      if (!destination) throw new Error("Please select a destination first.");
-      if (selectedPlaces.length === 0) {
-        throw new Error("Add at least one place to build your custom tour plan.");
-      }
-      const key = await resolveApiKey();
-      if (!key) throw new Error("Google Maps API key is required to build the route.");
-      const resolvedOrigin = origin ?? (await getBrowserPosition());
-      setOrigin(resolvedOrigin);
-
-      const plan = await computeCustomTourRouteWithKey(
-        key,
-        resolvedOrigin,
-        destination,
-        selectedPlaces,
-        {
-          routeMode,
-          includeEV: routeMode === "origin_to_destination" ? includeEV : false,
-          optimizeOrder,
-          startAtDestination: routeMode === "at_destination" ? startAtDestination : false,
-        },
-      );
-      return { plan, resolvedOrigin };
-    },
-    onSuccess: ({ plan, resolvedOrigin }) => {
-      if (!destination) return;
-      shouldScrollToActionsRef.current = true;
-      setBuiltPlan(plan);
-      setBuiltPlanOrigin(resolvedOrigin);
-      setIsPlanSaved(false);
-      setSavedNotice(null);
-      setBuildError(null);
-    },
-    onError: (err) => {
-      setBuildError(
-        err instanceof Error ? err.message : "Could not build your custom tour route.",
-      );
-    },
-  });
-
-  useEffect(() => {
-    if (!builtPlan || !shouldScrollToActionsRef.current) return;
-    shouldScrollToActionsRef.current = false;
-    const frameId = requestAnimationFrame(() => {
-      builtPlanActionsRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-    });
-    return () => cancelAnimationFrame(frameId);
-  }, [builtPlan]);
-
-  const handleSaveCustomPlan = () => {
-    if (!builtPlan || !destination) return;
-    const resolvedOrigin =
-      builtPlanOrigin ?? origin ?? { lat: destination.lat, lng: destination.lng };
+  const persistCustomTourPlan = (plan: TourPlanResult, resolvedOrigin: Coordinates) => {
+    if (!destination) return;
     const saved: SavedCustomTourPlan = {
       id: `custom-${Date.now()}`,
       savedAt: new Date().toISOString(),
@@ -402,22 +347,22 @@ function CustomTourPage() {
       includeEV: routeMode === "origin_to_destination" ? includeEV : false,
       optimizeOrder,
       plan: {
-        distanceMeters: builtPlan.distanceMeters ?? 0,
-        durationSeconds: builtPlan.durationSeconds ?? 0,
-        distanceText: builtPlan.distanceText,
-        durationText: builtPlan.durationText,
-        polyline: builtPlan.polyline,
-        fareEstimates: builtPlan.fareEstimates,
-        tourStops: builtPlan.tourStops,
-        topPlaces: builtPlan.topPlaces,
-        evStations: builtPlan.evStations,
-        evIntervalKm: builtPlan.evIntervalKm,
-        includeEV: builtPlan.includeEV,
-        includeAtDestination: builtPlan.includeAtDestination,
-        destinationSpots: builtPlan.destinationSpots,
-        isLongJourney: builtPlan.isLongJourney,
-        hotelOptions: builtPlan.hotelOptions,
-        categories: builtPlan.categories,
+        distanceMeters: plan.distanceMeters ?? 0,
+        durationSeconds: plan.durationSeconds ?? 0,
+        distanceText: plan.distanceText,
+        durationText: plan.durationText,
+        polyline: plan.polyline,
+        fareEstimates: plan.fareEstimates,
+        tourStops: plan.tourStops,
+        topPlaces: plan.topPlaces,
+        evStations: plan.evStations,
+        evIntervalKm: plan.evIntervalKm,
+        includeEV: plan.includeEV,
+        includeAtDestination: plan.includeAtDestination,
+        destinationSpots: plan.destinationSpots,
+        isLongJourney: plan.isLongJourney,
+        hotelOptions: plan.hotelOptions,
+        categories: plan.categories,
         isCustom: true,
         routeMode,
       },
@@ -444,6 +389,74 @@ function CustomTourPage() {
     setSavedPlans(upsertSavedTourPlan(record));
     setIsPlanSaved(true);
     setSavedNotice("Your custom tour plan is saved to My Saved Plans and ready!");
+  };
+
+  const buildCustomPlanMutation = useMutation({
+    mutationFn: async (options?: { saveAfterBuild?: boolean }) => {
+      if (!destination) throw new Error("Please select a destination first.");
+      if (selectedPlaces.length === 0) {
+        throw new Error("Add at least one place to build your custom tour plan.");
+      }
+      const key = await resolveApiKey();
+      if (!key) throw new Error("Google Maps API key is required to build the route.");
+      const resolvedOrigin = origin ?? (await getBrowserPosition());
+      setOrigin(resolvedOrigin);
+
+      const plan = await computeCustomTourRouteWithKey(
+        key,
+        resolvedOrigin,
+        destination,
+        selectedPlaces,
+        {
+          routeMode,
+          includeEV: routeMode === "origin_to_destination" ? includeEV : false,
+          optimizeOrder,
+          startAtDestination: routeMode === "at_destination" ? startAtDestination : false,
+        },
+      );
+      return { plan, resolvedOrigin, saveAfterBuild: Boolean(options?.saveAfterBuild) };
+    },
+    onSuccess: ({ plan, resolvedOrigin, saveAfterBuild }) => {
+      if (!destination) return;
+      shouldScrollToActionsRef.current = true;
+      setBuiltPlan(plan);
+      setBuiltPlanOrigin(resolvedOrigin);
+      setBuildError(null);
+      if (saveAfterBuild) {
+        persistCustomTourPlan(plan, resolvedOrigin);
+      } else {
+        setIsPlanSaved(false);
+        setSavedNotice(null);
+      }
+    },
+    onError: (err) => {
+      setBuildError(
+        err instanceof Error ? err.message : "Could not build your custom tour route.",
+      );
+    },
+  });
+
+  useEffect(() => {
+    if (!builtPlan || !shouldScrollToActionsRef.current) return;
+    shouldScrollToActionsRef.current = false;
+    const frameId = requestAnimationFrame(() => {
+      builtPlanActionsRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [builtPlan]);
+
+  const handleSaveCustomPlan = () => {
+    if (!destination || selectedPlaces.length === 0) return;
+    if (builtPlan) {
+      const resolvedOrigin =
+        builtPlanOrigin ?? origin ?? { lat: destination.lat, lng: destination.lng };
+      persistCustomTourPlan(builtPlan, resolvedOrigin);
+      return;
+    }
+    buildCustomPlanMutation.mutate({ saveAfterBuild: true });
   };
 
   const handleViewOnMap = () => {
@@ -1485,9 +1498,10 @@ function CustomTourPage() {
                     variant="default"
                     className="w-full flex-1 gap-2"
                     disabled={selectedPlaces.length === 0 || buildCustomPlanMutation.isPending}
-                    onClick={() => buildCustomPlanMutation.mutate()}
+                    onClick={() => buildCustomPlanMutation.mutate({ saveAfterBuild: false })}
                   >
-                    {buildCustomPlanMutation.isPending ? (
+                    {buildCustomPlanMutation.isPending &&
+                    !buildCustomPlanMutation.variables?.saveAfterBuild ? (
                       <>
                         <Loader2 className="size-4 animate-spin" />
                         Building best route…
@@ -1504,10 +1518,20 @@ function CustomTourPage() {
                     size="default"
                     variant={isPlanSaved ? "secondary" : "outline"}
                     className="w-full gap-2 sm:w-auto"
-                    disabled={!builtPlan || isPlanSaved || buildCustomPlanMutation.isPending}
+                    disabled={
+                      selectedPlaces.length === 0 ||
+                      isPlanSaved ||
+                      buildCustomPlanMutation.isPending
+                    }
                     onClick={handleSaveCustomPlan}
                   >
-                    {isPlanSaved ? (
+                    {buildCustomPlanMutation.isPending &&
+                    buildCustomPlanMutation.variables?.saveAfterBuild ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        Saving plan…
+                      </>
+                    ) : isPlanSaved ? (
                       <>
                         <Check className="size-4" />
                         Saved
