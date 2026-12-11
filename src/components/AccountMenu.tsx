@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { UserRound, ShieldCheck, KeyRound, CreditCard, LogIn } from "lucide-react";
+import { UserRound, ShieldCheck, KeyRound, CreditCard, LogIn, PlayCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ApiKeyDialog } from "@/components/ApiKeyDialog";
@@ -22,6 +22,12 @@ export function AccountMenu({ signedIn, isAdmin, hasKey }: { signedIn: boolean; 
             <Link to={signedIn ? "/subscription" : "/auth"} search={signedIn ? undefined : { returnTo: "/" }}>
               <LogIn className="size-4" />
               {signedIn ? "My account" : "Sign in"}
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/demo-videos">
+              <PlayCircle className="size-4" />
+              Demo video
             </Link>
           </DropdownMenuItem>
           {signedIn && isAdmin ? (
