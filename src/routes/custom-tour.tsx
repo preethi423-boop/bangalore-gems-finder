@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -200,8 +200,12 @@ function CustomTourPage() {
 
   const [selectedPlaces, setSelectedPlaces] = useState<PlaceLite[]>([]);
   const [builtPlan, setBuiltPlan] = useState<TourPlanResult | null>(null);
+  const [builtPlanOrigin, setBuiltPlanOrigin] = useState<Coordinates | null>(null);
+  const [isPlanSaved, setIsPlanSaved] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [buildError, setBuildError] = useState<string | null>(null);
+  const builtPlanActionsRef = useRef<HTMLDivElement | null>(null);
+  const shouldScrollToActionsRef = useRef(false);
   const [planName, setPlanName] = useState<string>("");
   const [savedPlans, setSavedPlans] = useState<SavedTourPlanRecord[]>(() =>
     listSavedTourPlans(),
@@ -301,6 +305,9 @@ function CustomTourPage() {
   };
 
   const togglePlace = (place: PlaceLite) => {
+    setBuiltPlan(null);
+    setBuiltPlanOrigin(null);
+    setIsPlanSaved(false);
     setSavedNotice(null);
     setBuildError(null);
     setSelectedPlaces((prev) => {
@@ -321,6 +328,10 @@ function CustomTourPage() {
       return next;
     });
     setOptimizeOrder(false);
+    setBuiltPlan(null);
+    setBuiltPlanOrigin(null);
+    setIsPlanSaved(false);
+    setSavedNotice(null);
   };
 
   const buildCustomPlanMutation = useMutation({
@@ -350,60 +361,12 @@ function CustomTourPage() {
     },
     onSuccess: ({ plan, resolvedOrigin }) => {
       if (!destination) return;
+      shouldScrollToActionsRef.current = true;
       setBuiltPlan(plan);
+      setBuiltPlanOrigin(resolvedOrigin);
+      setIsPlanSaved(false);
+      setSavedNotice(null);
       setBuildError(null);
-      const saved: SavedCustomTourPlan = {
-        id: `custom-${Date.now()}`,
-        savedAt: new Date().toISOString(),
-        destination,
-        origin: resolvedOrigin,
-        routeMode,
-        startAtDestination,
-        selectedPlaces,
-        includeEV: routeMode === "origin_to_destination" ? includeEV : false,
-        optimizeOrder,
-        plan: {
-          distanceMeters: plan.distanceMeters ?? 0,
-          durationSeconds: plan.durationSeconds ?? 0,
-          distanceText: plan.distanceText,
-          durationText: plan.durationText,
-          polyline: plan.polyline,
-          fareEstimates: plan.fareEstimates,
-          tourStops: plan.tourStops,
-          topPlaces: plan.topPlaces,
-          evStations: plan.evStations,
-          evIntervalKm: plan.evIntervalKm,
-          includeEV: plan.includeEV,
-          includeAtDestination: plan.includeAtDestination,
-          destinationSpots: plan.destinationSpots,
-          isLongJourney: plan.isLongJourney,
-          hotelOptions: plan.hotelOptions,
-          categories: plan.categories,
-          isCustom: true,
-          routeMode,
-        },
-      };
-      saveCustomTourPlan(saved, true);
-      const defaultTitle =
-        routeMode === "at_destination"
-          ? `${destination.name} — Best Route at Destination`
-          : `${destination.name} — Custom Tour`;
-      const record: SavedTourPlanRecord = {
-        id: saved.id,
-        name: planName.trim() || defaultTitle,
-        kind: "custom",
-        savedAt: saved.savedAt,
-        destination,
-        origin: resolvedOrigin,
-        routeMode,
-        startAtDestination,
-        includeEV: saved.includeEV,
-        optimizeOrder,
-        selectedPlaces,
-        plan: saved.plan,
-      };
-      setSavedPlans(upsertSavedTourPlan(record));
-      setSavedNotice("Your custom tour plan is saved to My Saved Plans and ready!");
     },
     onError: (err) => {
       setBuildError(
@@ -411,6 +374,77 @@ function CustomTourPage() {
       );
     },
   });
+
+  useEffect(() => {
+    if (!builtPlan || !shouldScrollToActionsRef.current) return;
+    shouldScrollToActionsRef.current = false;
+    const frameId = requestAnimationFrame(() => {
+      builtPlanActionsRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [builtPlan]);
+
+  const handleSaveCustomPlan = () => {
+    if (!builtPlan || !destination) return;
+    const resolvedOrigin =
+      builtPlanOrigin ?? origin ?? { lat: destination.lat, lng: destination.lng };
+    const saved: SavedCustomTourPlan = {
+      id: `custom-${Date.now()}`,
+      savedAt: new Date().toISOString(),
+      destination,
+      origin: resolvedOrigin,
+      routeMode,
+      startAtDestination,
+      selectedPlaces,
+      includeEV: routeMode === "origin_to_destination" ? includeEV : false,
+      optimizeOrder,
+      plan: {
+        distanceMeters: builtPlan.distanceMeters ?? 0,
+        durationSeconds: builtPlan.durationSeconds ?? 0,
+        distanceText: builtPlan.distanceText,
+        durationText: builtPlan.durationText,
+        polyline: builtPlan.polyline,
+        fareEstimates: builtPlan.fareEstimates,
+        tourStops: builtPlan.tourStops,
+        topPlaces: builtPlan.topPlaces,
+        evStations: builtPlan.evStations,
+        evIntervalKm: builtPlan.evIntervalKm,
+        includeEV: builtPlan.includeEV,
+        includeAtDestination: builtPlan.includeAtDestination,
+        destinationSpots: builtPlan.destinationSpots,
+        isLongJourney: builtPlan.isLongJourney,
+        hotelOptions: builtPlan.hotelOptions,
+        categories: builtPlan.categories,
+        isCustom: true,
+        routeMode,
+      },
+    };
+    saveCustomTourPlan(saved, true);
+    const defaultTitle =
+      routeMode === "at_destination"
+        ? `${destination.name} — Best Route at Destination`
+        : `${destination.name} — Custom Tour`;
+    const record: SavedTourPlanRecord = {
+      id: saved.id,
+      name: planName.trim() || defaultTitle,
+      kind: "custom",
+      savedAt: saved.savedAt,
+      destination,
+      origin: resolvedOrigin,
+      routeMode,
+      startAtDestination,
+      includeEV: saved.includeEV,
+      optimizeOrder,
+      selectedPlaces,
+      plan: saved.plan,
+    };
+    setSavedPlans(upsertSavedTourPlan(record));
+    setIsPlanSaved(true);
+    setSavedNotice("Your custom tour plan is saved to My Saved Plans and ready!");
+  };
 
   const handleViewOnMap = () => {
     if (builtPlan && destination) {
@@ -426,7 +460,7 @@ function CustomTourPage() {
           id: existing?.id ?? `custom-${Date.now()}`,
           savedAt: new Date().toISOString(),
           destination,
-          origin: origin ?? { lat: destination.lat, lng: destination.lng },
+          origin: builtPlanOrigin ?? origin ?? { lat: destination.lat, lng: destination.lng },
           routeMode,
           startAtDestination,
           selectedPlaces,
@@ -569,6 +603,9 @@ function CustomTourPage() {
                   setRouteMode("origin_to_destination");
                   setScopeFilter("both");
                   setBuiltPlan(null);
+                  setBuiltPlanOrigin(null);
+                  setIsPlanSaved(false);
+                  setSavedNotice(null);
                 }}
               >
                 <RouteIcon className="size-3.5" />
@@ -583,6 +620,9 @@ function CustomTourPage() {
                   setRouteMode("at_destination");
                   setScopeFilter("at_destination");
                   setBuiltPlan(null);
+                  setBuiltPlanOrigin(null);
+                  setIsPlanSaved(false);
+                  setSavedNotice(null);
                 }}
               >
                 <MapPin className="size-3.5" />
@@ -674,6 +714,8 @@ function CustomTourPage() {
                           );
                           setPlanName(item.name);
                           setBuiltPlan(item.plan);
+                          setBuiltPlanOrigin(item.origin ?? null);
+                          setIsPlanSaved(true);
                           setSavedNotice(`Loaded saved plan "${item.name}".`);
                           setSavedPlansOpen(false);
                         }}
@@ -780,15 +822,24 @@ function CustomTourPage() {
           <div className="flex w-full min-w-0 flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* LEFT COLUMN: Category explorer + discovered places */}
             <div className="w-full min-w-0 space-y-4">
-              {/* Built Plan Result Banner (appears after clicking Save) */}
+              {/* Built Plan Result Banner (appears after building the tour plan) */}
               {builtPlan ? (
                 <section className="rounded-2xl border-2 border-primary/40 bg-card p-4 shadow-sm">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="default" className="gap-1">
-                          <Check className="size-3" />
-                          Saved Custom Plan
+                        <Badge variant={isPlanSaved ? "default" : "secondary"} className="gap-1">
+                          {isPlanSaved ? (
+                            <>
+                              <Check className="size-3" />
+                              Saved Custom Plan
+                            </>
+                          ) : (
+                            <>
+                              <RouteIcon className="size-3" />
+                              Plan Ready — Review &amp; Save
+                            </>
+                          )}
                         </Badge>
                         <Badge variant="secondary">
                           {routeMode === "at_destination"
@@ -898,7 +949,10 @@ function CustomTourPage() {
                     </div>
                   ) : null}
 
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  <div
+                    ref={builtPlanActionsRef}
+                    className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3 scroll-mt-28"
+                  >
                     <Button
                       type="button"
                       size="sm"
@@ -908,6 +962,26 @@ function CustomTourPage() {
                     >
                       <MapIcon className="size-4" />
                       View full plan on Map
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={isPlanSaved ? "secondary" : "outline"}
+                      className="gap-1.5"
+                      disabled={isPlanSaved}
+                      onClick={handleSaveCustomPlan}
+                    >
+                      {isPlanSaved ? (
+                        <>
+                          <Check className="size-4" />
+                          Saved to My Plans
+                        </>
+                      ) : (
+                        <>
+                          <Save className="size-4" />
+                          Save Plan
+                        </>
+                      )}
                     </Button>
                     <Button
                       type="button"
@@ -932,7 +1006,7 @@ function CustomTourPage() {
                     </h2>
                     <p className="text-xs text-muted-foreground">
                       Pick places across hill stations, famous spots, waterfalls, temples, and
-                      meditation places, then click Save to build your best route.
+                      meditation places, then build your tour plan to review and save it.
                     </p>
                   </div>
                   {routeMode === "origin_to_destination" ? (
@@ -1250,6 +1324,8 @@ function CustomTourPage() {
                       onClick={() => {
                         setSelectedPlaces([]);
                         setBuiltPlan(null);
+                        setBuiltPlanOrigin(null);
+                        setIsPlanSaved(false);
                         setSavedNotice(null);
                       }}
                     >
@@ -1267,7 +1343,13 @@ function CustomTourPage() {
                     <input
                       type="checkbox"
                       checked={optimizeOrder}
-                      onChange={(e) => setOptimizeOrder(e.target.checked)}
+                      onChange={(e) => {
+                        setOptimizeOrder(e.target.checked);
+                        setBuiltPlan(null);
+                        setBuiltPlanOrigin(null);
+                        setIsPlanSaved(false);
+                        setSavedNotice(null);
+                      }}
                       className="size-4 shrink-0 cursor-pointer accent-primary"
                     />
                   </label>
@@ -1281,7 +1363,13 @@ function CustomTourPage() {
                       <input
                         type="checkbox"
                         checked={includeEV}
-                        onChange={(e) => setIncludeEV(e.target.checked)}
+                        onChange={(e) => {
+                          setIncludeEV(e.target.checked);
+                          setBuiltPlan(null);
+                          setBuiltPlanOrigin(null);
+                          setIsPlanSaved(false);
+                          setSavedNotice(null);
+                        }}
                         className="size-4 shrink-0 cursor-pointer accent-primary"
                       />
                     </label>
@@ -1294,7 +1382,13 @@ function CustomTourPage() {
                       <input
                         type="checkbox"
                         checked={startAtDestination}
-                        onChange={(e) => setStartAtDestination(e.target.checked)}
+                        onChange={(e) => {
+                          setStartAtDestination(e.target.checked);
+                          setBuiltPlan(null);
+                          setBuiltPlanOrigin(null);
+                          setIsPlanSaved(false);
+                          setSavedNotice(null);
+                        }}
                         className="size-4 shrink-0 cursor-pointer accent-primary"
                       />
                     </label>
@@ -1370,7 +1464,11 @@ function CustomTourPage() {
                   </label>
                   <Input
                     value={planName}
-                    onChange={(e) => setPlanName(e.target.value)}
+                    onChange={(e) => {
+                      setPlanName(e.target.value);
+                      setIsPlanSaved(false);
+                      setSavedNotice(null);
+                    }}
                     placeholder={
                       routeMode === "at_destination"
                         ? `${destination.name} — Best Route at Destination`
@@ -1380,26 +1478,48 @@ function CustomTourPage() {
                   />
                 </div>
 
-                <Button
-                  type="button"
-                  size="default"
-                  variant="default"
-                  className="mt-4 w-full gap-2"
-                  disabled={selectedPlaces.length === 0 || buildCustomPlanMutation.isPending}
-                  onClick={() => buildCustomPlanMutation.mutate()}
-                >
-                  {buildCustomPlanMutation.isPending ? (
-                    <>
-                      <Loader2 className="size-4 animate-spin" />
-                      Building best route…
-                    </>
-                  ) : (
-                    <>
-                      <Save className="size-4" />
-                      Save &amp; Build Entire Plan
-                    </>
-                  )}
-                </Button>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    type="button"
+                    size="default"
+                    variant="default"
+                    className="w-full flex-1 gap-2"
+                    disabled={selectedPlaces.length === 0 || buildCustomPlanMutation.isPending}
+                    onClick={() => buildCustomPlanMutation.mutate()}
+                  >
+                    {buildCustomPlanMutation.isPending ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        Building best route…
+                      </>
+                    ) : (
+                      <>
+                        <RouteIcon className="size-4" />
+                        Build Tour Plan
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="default"
+                    variant={isPlanSaved ? "secondary" : "outline"}
+                    className="w-full gap-2 sm:w-auto"
+                    disabled={!builtPlan || isPlanSaved || buildCustomPlanMutation.isPending}
+                    onClick={handleSaveCustomPlan}
+                  >
+                    {isPlanSaved ? (
+                      <>
+                        <Check className="size-4" />
+                        Saved
+                      </>
+                    ) : (
+                      <>
+                        <Save className="size-4" />
+                        Save Plan
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
             </aside>
           </div>
