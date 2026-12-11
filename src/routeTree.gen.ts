@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CustomTourRouteImport } from './routes/custom-tour'
 import { Route as DeleteAccountRouteImport } from './routes/delete-account'
+import { Route as DemoVideosRouteImport } from './routes/demo-videos'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiPublicExploreRouteImport } from './routes/api/public/explore'
@@ -43,6 +44,11 @@ const DeleteAccountRoute = DeleteAccountRouteImport.update({
   path: '/delete-account',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DemoVideosRoute = DemoVideosRouteImport.update({
+  id: '/demo-videos',
+  path: '/demo-videos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SubscriptionRoute = SubscriptionRouteImport.update({
   id: '/subscription',
   path: '/subscription',
@@ -70,6 +76,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
+  '/demo-videos': typeof DemoVideosRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/api/public/explore': typeof ApiPublicExploreRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
+  '/demo-videos': typeof DemoVideosRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/api/public/explore': typeof ApiPublicExploreRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
+  '/demo-videos': typeof DemoVideosRoute
   '/subscription': typeof SubscriptionRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/api/public/explore': typeof ApiPublicExploreRoute
@@ -104,6 +113,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/custom-tour'
     | '/delete-account'
+    | '/demo-videos'
     | '/subscription'
     | '/admin'
     | '/api/public/explore'
@@ -114,6 +124,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/custom-tour'
     | '/delete-account'
+    | '/demo-videos'
     | '/subscription'
     | '/admin'
     | '/api/public/explore'
@@ -125,6 +136,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/custom-tour'
     | '/delete-account'
+    | '/demo-videos'
     | '/subscription'
     | '/_authenticated/admin'
     | '/api/public/explore'
@@ -137,6 +149,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   CustomTourRoute: typeof CustomTourRoute
   DeleteAccountRoute: typeof DeleteAccountRoute
+  DemoVideosRoute: typeof DemoVideosRoute
   SubscriptionRoute: typeof SubscriptionRoute
   ApiPublicExploreRoute: typeof ApiPublicExploreRoute
   ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
@@ -177,6 +190,13 @@ declare module '@tanstack/react-router' {
       path: '/delete-account'
       fullPath: '/delete-account'
       preLoaderRoute: typeof DeleteAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/demo-videos': {
+      id: '/demo-videos'
+      path: '/demo-videos'
+      fullPath: '/demo-videos'
+      preLoaderRoute: typeof DemoVideosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/subscription': {
@@ -227,6 +247,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   CustomTourRoute: CustomTourRoute,
   DeleteAccountRoute: DeleteAccountRoute,
+  DemoVideosRoute: DemoVideosRoute,
   SubscriptionRoute: SubscriptionRoute,
   ApiPublicExploreRoute: ApiPublicExploreRoute,
   ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
