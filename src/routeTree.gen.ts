@@ -15,6 +15,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CustomTourRouteImport } from './routes/custom-tour'
 import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as DemoVideosRouteImport } from './routes/demo-videos'
+import { Route as SeasonalTourTourIdRouteImport } from './routes/seasonal-tour.$tourId'
 import { Route as SeasonalToursRouteImport } from './routes/seasonal-tours'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
@@ -50,6 +51,11 @@ const DemoVideosRoute = DemoVideosRouteImport.update({
   path: '/demo-videos',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SeasonalTourTourIdRoute = SeasonalTourTourIdRouteImport.update({
+  id: '/seasonal-tour/$tourId',
+  path: '/seasonal-tour/$tourId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SeasonalToursRoute = SeasonalToursRouteImport.update({
   id: '/seasonal-tours',
   path: '/seasonal-tours',
@@ -83,6 +89,7 @@ export interface FileRoutesByFullPath {
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/demo-videos': typeof DemoVideosRoute
+  '/seasonal-tour/$tourId': typeof SeasonalTourTourIdRoute
   '/seasonal-tours': typeof SeasonalToursRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
@@ -95,6 +102,7 @@ export interface FileRoutesByTo {
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/demo-videos': typeof DemoVideosRoute
+  '/seasonal-tour/$tourId': typeof SeasonalTourTourIdRoute
   '/seasonal-tours': typeof SeasonalToursRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
@@ -109,6 +117,7 @@ export interface FileRoutesById {
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/demo-videos': typeof DemoVideosRoute
+  '/seasonal-tour/$tourId': typeof SeasonalTourTourIdRoute
   '/seasonal-tours': typeof SeasonalToursRoute
   '/subscription': typeof SubscriptionRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
@@ -123,6 +132,7 @@ export interface FileRouteTypes {
     | '/custom-tour'
     | '/delete-account'
     | '/demo-videos'
+    | '/seasonal-tour/$tourId'
     | '/seasonal-tours'
     | '/subscription'
     | '/admin'
@@ -135,6 +145,7 @@ export interface FileRouteTypes {
     | '/custom-tour'
     | '/delete-account'
     | '/demo-videos'
+    | '/seasonal-tour/$tourId'
     | '/seasonal-tours'
     | '/subscription'
     | '/admin'
@@ -148,6 +159,7 @@ export interface FileRouteTypes {
     | '/custom-tour'
     | '/delete-account'
     | '/demo-videos'
+    | '/seasonal-tour/$tourId'
     | '/seasonal-tours'
     | '/subscription'
     | '/_authenticated/admin'
@@ -162,6 +174,7 @@ export interface RootRouteChildren {
   CustomTourRoute: typeof CustomTourRoute
   DeleteAccountRoute: typeof DeleteAccountRoute
   DemoVideosRoute: typeof DemoVideosRoute
+  SeasonalTourTourIdRoute: typeof SeasonalTourTourIdRoute
   SeasonalToursRoute: typeof SeasonalToursRoute
   SubscriptionRoute: typeof SubscriptionRoute
   ApiPublicExploreRoute: typeof ApiPublicExploreRoute
@@ -210,6 +223,13 @@ declare module '@tanstack/react-router' {
       path: '/demo-videos'
       fullPath: '/demo-videos'
       preLoaderRoute: typeof DemoVideosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/seasonal-tour/$tourId': {
+      id: '/seasonal-tour/$tourId'
+      path: '/seasonal-tour/$tourId'
+      fullPath: '/seasonal-tour/$tourId'
+      preLoaderRoute: typeof SeasonalTourTourIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/seasonal-tours': {
@@ -268,6 +288,7 @@ const rootRouteChildren: RootRouteChildren = {
   CustomTourRoute: CustomTourRoute,
   DeleteAccountRoute: DeleteAccountRoute,
   DemoVideosRoute: DemoVideosRoute,
+  SeasonalTourTourIdRoute: SeasonalTourTourIdRoute,
   SeasonalToursRoute: SeasonalToursRoute,
   SubscriptionRoute: SubscriptionRoute,
   ApiPublicExploreRoute: ApiPublicExploreRoute,
