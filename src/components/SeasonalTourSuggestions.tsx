@@ -1,465 +1,476 @@
 import { useMemo, useState } from "react";
 import {
-  BedDouble,
   Calendar,
-  CircleParking,
-  CloudRain,
   Compass,
-  Flame,
-  GraduationCap,
   Heart,
-  IndianRupee,
-  Loader2,
-  MapPin,
-  Route as RouteIcon,
-  Snowflake,
-  Sparkles,
-  Sun,
   Users,
-  X,
+  PartyPopper,
+  GraduationCap,
+  MapPin,
+  Sparkles,
+  IndianRupee,
+  Sun,
+  CloudRain,
+  Snowflake,
+  Flame,
+  Navigation,
+  ChevronRight,
+  CheckCircle2,
+  Route,
   Zap,
+  ParkingCircle,
+  Hotel,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  SEASON_OPTIONS,
   SEASONAL_TOUR_PLANS,
+  SEASON_OPTIONS,
   TOUR_GROUP_OPTIONS,
   detectCurrentSeason,
-  type SeasonalTourPlan,
-  type TourGroupType,
   type TravelSeason,
+  type TourGroupType,
+  type SeasonalTourPlan,
 } from "@/lib/seasonal-tours";
 
 type Props = {
-  onExploreOnMap: (tour: SeasonalTourPlan) => void;
   onBuildTourPlan: (tour: SeasonalTourPlan) => void;
-  buildingTourId?: string | null;
+  onExploreOnMap?: (tour: SeasonalTourPlan) => void;
 };
 
 const SEASON_ICONS: Record<TravelSeason, typeof Snowflake> = {
   winter: Snowflake,
   summer: Sun,
   monsoon: CloudRain,
-  festive: Sparkles,
+  festive: Flame,
 };
 
-const GROUP_ICONS: Record<TourGroupType, typeof Heart> = {
+const GROUP_ICONS: Record<TourGroupType | "all", typeof Sparkles> = {
+  all: Sparkles,
   couples: Heart,
   family: Users,
-  bachelor: Flame,
+  bachelor: PartyPopper,
   school: GraduationCap,
 };
 
-function formatINR(amount: number) {
-  return `₹${Math.round(amount).toLocaleString("en-IN")}`;
+function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString("en-IN")}`;
 }
 
 export function SeasonalTourSuggestions({
-  onExploreOnMap,
   onBuildTourPlan,
-  buildingTourId = null,
+  onExploreOnMap,
 }: Props) {
   const [season, setSeason] = useState<TravelSeason>(() => detectCurrentSeason());
-  const [group, setGroup] = useState<TourGroupType | "all">("all");
-  const [selectedTour, setSelectedTour] = useState<SeasonalTourPlan | null>(null);
-  const [qty, setQty] = useState<number>(1);
-  const [includeEvAssist, setIncludeEvAssist] = useState<boolean>(false);
-  const [includeTransport, setIncludeTransport] = useState<boolean>(false);
+  const [category, setCategory] = useState<TourGroupType | "all">("all");
+  const [selectedTourId, setSelectedTourId] = useState<string | null>(null);
+  const [qty, setQty] = useState<number>(2);
 
-  const activeSeasonMeta = useMemo(
-    () => SEASON_OPTIONS.find((s) => s.id === season) ?? SEASON_OPTIONS[0],
-    [season],
+  const filteredTours = useMemo(
+    () =>
+      SEASONAL_TOUR_PLANS.filter(
+        (tour) =>
+          tour.season === season &&
+          (category === "all" || tour.category === category),
+      ),
+    [season, category],
   );
 
-  const filteredTours = useMemo(() => {
-    return SEASONAL_TOUR_PLANS.filter((tour) => {
-      if (tour.season !== season) return false;
-      if (group !== "all" && tour.category !== group) return false;
-      return true;
-    });
-  }, [season, group]);
+  const selectedTour = useMemo(
+    () =>
+      filteredTours.find((t) => t.id === selectedTourId) ??
+      filteredTours[0] ??
+      null,
+    [filteredTours, selectedTourId],
+  );
 
-  const openTourDetail = (tour: SeasonalTourPlan) => {
-    setSelectedTour(tour);
+  const activeSeasonMeta =
+    SEASON_OPTIONS.find((s) => s.id === season) ?? SEASON_OPTIONS[0];
+
+  const handleSelectTour = (tour: SeasonalTourPlan) => {
+    setSelectedTourId(tour.id);
     setQty(tour.defaultQty);
-    setIncludeEvAssist(false);
-    setIncludeTransport(false);
   };
 
-  const estimatedTotal = useMemo(() => {
-    if (!selectedTour) return 0;
-    const base = selectedTour.priceInr * qty;
-    const evCost = includeEvAssist ? 1200 : 0;
-    const transportCost = includeTransport
-      ? selectedTour.category === "school"
-        ? 18000
-        : 5500
-      : 0;
-    return base + evCost + transportCost;
-  }, [selectedTour, qty, includeEvAssist, includeTransport]);
+  const handleSeasonChange = (nextSeason: TravelSeason) => {
+    setSeason(nextSeason);
+    const first = SEASONAL_TOUR_PLANS.find(
+      (t) =>
+        t.season === nextSeason &&
+        (category === "all" || t.category === category),
+    );
+    if (first) {
+      setSelectedTourId(first.id);
+      setQty(first.defaultQty);
+    }
+  };
+
+  const handleCategoryChange = (nextCategory: TourGroupType | "all") => {
+    setCategory(nextCategory);
+    const first = SEASONAL_TOUR_PLANS.find(
+      (t) =>
+        t.season === season &&
+        (nextCategory === "all" || t.category === nextCategory),
+    );
+    if (first) {
+      setSelectedTourId(first.id);
+      setQty(first.defaultQty);
+    }
+  };
+
+  const effectiveQty = Math.max(
+    1,
+    Math.min(120, qty || selectedTour?.defaultQty || 1),
+  );
+  const estimatedTotal = selectedTour
+    ? selectedTour.priceInr * effectiveQty
+    : 0;
 
   return (
-    <section
-      id="seasonal-tours-section"
-      aria-label="Seasonal tour suggestions"
-      className="mt-5 rounded-2xl border border-border bg-card/80 p-3.5 shadow-sm sm:p-4"
-    >
-      {/* Header & Season Indicator */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="size-4 text-primary" />
-            <h3 className="text-sm font-semibold text-foreground sm:text-base">
-              Seasonal Tour Suggestions
-            </h3>
-            <Badge variant="secondary" className="text-[10px]">
-              {activeSeasonMeta.label} · {activeSeasonMeta.months}
-            </Badge>
-          </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">{activeSeasonMeta.tagline}</p>
-        </div>
-      </div>
-
-      {/* Step 1: Season Switcher */}
-      <div
-        role="tablist"
-        aria-label="Choose travel season"
-        className="mt-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {SEASON_OPTIONS.map((opt) => {
-          const Icon = SEASON_ICONS[opt.id];
-          const active = season === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => {
-                setSeason(opt.id);
-                setSelectedTour(null);
-              }}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                active
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                  : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
-              }`}
-            >
-              <Icon className="size-3.5" />
-              <span>{opt.label}</span>
-              <span className={`text-[10px] ${active ? "opacity-90" : "opacity-70"}`}>
-                ({opt.months})
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Step 2: Group Category Filter (Couples, Family, Bachelor, School) */}
-      <div className="mt-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <button
-          type="button"
-          onClick={() => setGroup("all")}
-          className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-            group === "all"
-              ? "border-foreground bg-foreground text-background"
-              : "border-border bg-background text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          All Groups
-        </button>
-        {TOUR_GROUP_OPTIONS.map((g) => {
-          const Icon = GROUP_ICONS[g.id];
-          const active = group === g.id;
-          return (
-            <button
-              key={g.id}
-              type="button"
-              onClick={() => setGroup(active ? "all" : g.id)}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                active
-                  ? g.accentClass
-                  : "border-border bg-background text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Icon className="size-3" />
-              <span>{g.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Step 3: Selected Tour Inline Preview (Stops + Itinerary + INR Estimator + 1-Click Build Tour Plan) */}
-      {selectedTour ? (
-        <div className="mt-3 rounded-xl border border-primary/30 bg-background p-3.5 shadow-sm">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="outline" className="text-[10px]">
-                  {TOUR_GROUP_OPTIONS.find((g) => g.id === selectedTour.category)?.label}
-                </Badge>
-                <span className="text-[11px] text-muted-foreground">
-                  {selectedTour.days}D/{selectedTour.nights}N · {selectedTour.region} ·{" "}
-                  {selectedTour.stops.length} stops
-                </span>
-              </div>
-              <h4 className="mt-1 text-sm font-semibold text-foreground">{selectedTour.title}</h4>
+    <section className="space-y-4">
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="size-4 text-primary" />
+              <h2 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+                Curated Seasonal Tours Across India
+              </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => setSelectedTour(null)}
-              aria-label="Close tour preview"
-              className="rounded-full p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-
-          {/* All Stops Included in Route */}
-          <div className="mt-2.5 rounded-lg border border-border/70 bg-secondary/30 p-2.5">
-            <p className="flex items-center gap-1 text-[11px] font-semibold text-foreground">
-              <RouteIcon className="size-3.5 text-primary" />
-              All {selectedTour.stops.length} places routed on map:
+            <p className="mt-1 text-xs text-muted-foreground">
+              {activeSeasonMeta.tagline} Click{" "}
+              <span className="font-medium text-foreground">Build Tour Plan</span>{" "}
+              to route all tour stops onto the map for review.
             </p>
-            <ol className="mt-1.5 flex flex-wrap gap-1.5">
-              {selectedTour.stops.map((stop, idx) => (
-                <li
-                  key={stop.id}
-                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-foreground"
-                >
-                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                    {idx + 1}
-                  </span>
-                  <span>{stop.name}</span>
-                </li>
-              ))}
-            </ol>
           </div>
-
-          {/* Day-by-Day Summary */}
-          <ol className="mt-3 space-y-1.5">
-            {selectedTour.itinerary.map((step) => (
-              <li
-                key={step.day}
-                className="flex items-start gap-2 rounded-lg border border-border/70 bg-card/70 px-2.5 py-2 text-xs"
-              >
-                <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                  {step.day}
-                </span>
-                <div className="min-w-0">
-                  <p className="font-medium text-foreground">{step.title}</p>
-                  <p className="text-[11px] text-muted-foreground">{step.desc}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-
-          {/* Compact INR Group Cost Estimator */}
-          <div className="mt-3 rounded-xl border border-border bg-secondary/40 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold text-foreground">
-                  Group Estimate ({selectedTour.unitNoun}s)
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {formatINR(selectedTour.priceInr)} {selectedTour.priceUnit}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 w-7 p-0"
-                  onClick={() => {
-                    const step = selectedTour.category === "school" ? 5 : 1;
-                    const min = selectedTour.category === "school" ? 15 : 1;
-                    setQty((prev) => Math.max(min, prev - step));
-                  }}
-                >
-                  -
-                </Button>
-                <span className="min-w-7 text-center text-xs font-bold">{qty}</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 w-7 p-0"
-                  onClick={() => {
-                    const step = selectedTour.category === "school" ? 5 : 1;
-                    setQty((prev) => Math.min(200, prev + step));
-                  }}
-                >
-                  +
-                </Button>
-              </div>
-            </div>
-
-            <div className="mt-2.5 flex flex-wrap gap-3 text-[11px]">
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={includeEvAssist}
-                  onChange={(e) => setIncludeEvAssist(e.target.checked)}
-                  className="rounded border-border"
-                />
-                <span>EV &amp; Parking Assist (+₹1,200)</span>
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={includeTransport}
-                  onChange={(e) => setIncludeTransport(e.target.checked)}
-                  className="rounded border-border"
-                />
-                <span>
-                  {selectedTour.category === "school"
-                    ? "45-Seater AC Bus (+₹18,000)"
-                    : "Private Cab / Tempo (+₹5,500)"}
-                </span>
-              </label>
-            </div>
-
-            <div className="mt-2.5 flex items-center justify-between border-t border-border/70 pt-2">
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <IndianRupee className="size-3.5 text-primary" />
-                Est. Total ({formatINR(estimatedTotal / Math.max(1, qty))} / {selectedTour.unitNoun})
-              </span>
-              <span className="text-sm font-bold text-foreground">
-                {formatINR(estimatedTotal)}
-              </span>
-            </div>
-          </div>
-
-          {/* 1-Click Build Tour Plan on Map for Review */}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              className="gap-1.5"
-              disabled={Boolean(buildingTourId)}
-              onClick={() => onBuildTourPlan(selectedTour)}
-            >
-              {buildingTourId === selectedTour.id ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Compass className="size-3.5" />
-              )}
-              {buildingTourId === selectedTour.id
-                ? "Building plan on map…"
-                : "Build Tour Plan"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              disabled={Boolean(buildingTourId)}
-              onClick={() => onExploreOnMap(selectedTour)}
-            >
-              <MapPin className="size-3.5" />
-              Search Destination
-            </Button>
-          </div>
+          <Badge variant="secondary" className="gap-1 text-[11px]">
+            <Calendar className="size-3 text-primary" />
+            {activeSeasonMeta.months} · {activeSeasonMeta.badge}
+          </Badge>
         </div>
-      ) : null}
 
-      {/* Tour Suggestion Cards */}
-      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {filteredTours.map((tour) => {
-          const groupMeta = TOUR_GROUP_OPTIONS.find((g) => g.id === tour.category);
-          const isSelected = selectedTour?.id === tour.id;
-          const isBuilding = buildingTourId === tour.id;
-          return (
-            <div
-              key={tour.id}
-              className={`flex flex-col justify-between rounded-xl border p-3 transition ${
-                isSelected
-                  ? "border-primary bg-primary/5"
-                  : "border-border bg-background hover:border-primary/40"
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-                    <span className={`size-2 rounded-full ${groupMeta?.dotClass ?? "bg-primary"}`} />
-                    {groupMeta?.shortLabel}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <Calendar className="size-3" />
-                    {tour.days}D/{tour.nights}N · {tour.stops.length} places
-                  </span>
-                </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {SEASON_OPTIONS.map((tab) => {
+            const Icon = SEASON_ICONS[tab.id];
+            const active = season === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSeasonChange(tab.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                  active
+                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                    : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                }`}
+              >
+                <Icon className="size-3.5" />
+                <span>{tab.label}</span>
+                <span
+                  className={`text-[10px] ${
+                    active ? "text-primary-foreground/85" : "text-muted-foreground/80"
+                  }`}
+                >
+                  {tab.months}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-                <h4 className="mt-1 text-sm font-semibold leading-snug text-foreground">
-                  {tour.title}
-                </h4>
-                <p className="text-[11px] text-muted-foreground">
-                  {tour.region} · {tour.groupFit}
-                </p>
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleCategoryChange("all")}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+              category === "all"
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-border bg-background/60 text-muted-foreground hover:border-primary/30 hover:text-foreground"
+            }`}
+          >
+            <Sparkles className="size-3" />
+            <span>All groups</span>
+          </button>
+          {TOUR_GROUP_OPTIONS.map((tab) => {
+            const Icon = GROUP_ICONS[tab.id];
+            const active = category === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleCategoryChange(tab.id)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                  active
+                    ? "border-primary/60 bg-primary/10 text-primary"
+                    : "border-border bg-background/60 text-muted-foreground hover:border-primary/30 hover:text-foreground"
+                }`}
+              >
+                <Icon className="size-3" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-                {/* Included stops preview */}
-                <p className="mt-2 line-clamp-2 text-[11px] text-muted-foreground">
-                  <span className="font-medium text-foreground">Places:</span>{" "}
-                  {tour.stops.map((s) => s.name).join(" → ")}
-                </p>
-
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {tour.evReady ? (
-                    <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                      <Zap className="size-2.5" /> EV
-                    </span>
-                  ) : null}
-                  {tour.parkingVerified ? (
-                    <span className="inline-flex items-center gap-1 rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
-                      <CircleParking className="size-2.5" /> Parking
-                    </span>
-                  ) : null}
-                  {tour.hotelIncluded ? (
-                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                      <BedDouble className="size-2.5" /> Stays
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:col-span-7">
+          {filteredTours.map((tour) => {
+            const isSelected = selectedTour?.id === tour.id;
+            const groupMeta = TOUR_GROUP_OPTIONS.find(
+              (g) => g.id === tour.category,
+            );
+            return (
+              <div
+                key={tour.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => handleSelectTour(tour)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleSelectTour(tour);
+                  }
+                }}
+                className={`group flex flex-col justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
+                  isSelected
+                    ? "border-primary bg-primary/[0.04] ring-1 ring-primary/30"
+                    : "border-border bg-card hover:border-primary/40 hover:bg-accent/20"
+                }`}
+              >
                 <div>
-                  <span className="text-sm font-bold text-foreground">
-                    {formatINR(tour.priceInr)}
-                  </span>
-                  <span className="ml-1 text-[10px] text-muted-foreground">{tour.priceUnit}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant={isSelected ? "default" : "secondary"}
+                          className="px-1.5 py-0 text-[10px]"
+                        >
+                          {groupMeta?.shortLabel ?? tour.category}
+                        </Badge>
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          {tour.days}D / {tour.nights}N
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="gap-0.5 border-primary/30 px-1.5 py-0 text-[10px] text-primary"
+                        >
+                          <Route className="size-2.5" />
+                          {tour.stops.length} stops
+                        </Badge>
+                      </div>
+                      <h3 className="mt-1.5 text-sm font-semibold leading-snug text-foreground">
+                        {tour.title}
+                      </h3>
+                    </div>
+                    <ChevronRight
+                      className={`mt-1 size-4 shrink-0 transition ${
+                        isSelected
+                          ? "translate-x-0.5 text-primary"
+                          : "text-muted-foreground/60 group-hover:text-foreground"
+                      }`}
+                    />
+                  </div>
+
+                  <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <MapPin className="size-3 shrink-0 text-primary" />
+                    <span className="truncate">{tour.region}</span>
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {tour.groupFit}
+                  </p>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2.5 text-[11px]"
-                    onClick={() => openTourDetail(tour)}
-                  >
-                    Details
-                  </Button>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5">
+                  <div>
+                    <p className="flex items-center gap-0.5 text-xs font-semibold text-foreground">
+                      <IndianRupee className="size-3 text-primary" />
+                      {formatInr(tour.priceInr).replace("₹", "")}
+                      <span className="text-[10px] font-normal text-muted-foreground">
+                        {tour.priceUnit}
+                      </span>
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {tour.windowLabel}
+                    </p>
+                  </div>
                   <Button
                     type="button"
                     size="sm"
                     className="h-7 gap-1 px-2.5 text-[11px]"
-                    disabled={Boolean(buildingTourId)}
-                    onClick={() => onBuildTourPlan(tour)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectTour(tour);
+                      onBuildTourPlan(tour);
+                    }}
                   >
-                    {isBuilding ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <Compass className="size-3" />
-                    )}
-                    {isBuilding ? "Building…" : "Build Tour Plan"}
+                    <Compass className="size-3" />
+                    Build Tour Plan
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {selectedTour ? (
+          <div className="lg:col-span-5">
+            <div className="sticky top-20 rounded-xl border border-primary/30 bg-card p-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge className="text-[10px]">
+                      {TOUR_GROUP_OPTIONS.find(
+                        (g) => g.id === selectedTour.category,
+                      )?.label ?? selectedTour.category}
+                    </Badge>
+                    <Badge variant="outline" className="text-[10px]">
+                      {selectedTour.days}D / {selectedTour.nights}N
+                    </Badge>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {selectedTour.windowLabel}
+                    </Badge>
+                  </div>
+                  <h3 className="mt-1.5 text-base font-semibold text-foreground">
+                    {selectedTour.title}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {selectedTour.region} · {selectedTour.groupFit}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-primary/10 px-2.5 py-1.5 text-right">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Est. budget
+                  </p>
+                  <p className="text-sm font-bold text-primary">
+                    {formatInr(estimatedTotal)}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    for {effectiveQty} {selectedTour.unitNoun}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
+                {selectedTour.evReady ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-400">
+                    <Zap className="size-3" /> EV-friendly
+                  </span>
+                ) : null}
+                {selectedTour.parkingVerified ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 font-medium text-sky-700 dark:text-sky-400">
+                    <ParkingCircle className="size-3" /> Parking verified
+                  </span>
+                ) : null}
+                {selectedTour.hotelIncluded ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-400">
+                    <Hotel className="size-3" /> Stay options
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-3 rounded-lg border border-border bg-background p-2.5">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+                  <Route className="size-3.5 text-primary" />
+                  All {selectedTour.stops.length} places routed on map
+                </p>
+                <ol className="mt-1.5 space-y-1">
+                  {selectedTour.stops.map((stop, idx) => (
+                    <li
+                      key={stop.id}
+                      className="flex items-start gap-2 text-[11px] text-muted-foreground"
+                    >
+                      <span className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <span className="font-medium text-foreground">
+                          {stop.name}
+                        </span>
+                        {stop.address ? (
+                          <span className="ml-1 text-[10px] text-muted-foreground">
+                            — {stop.address}
+                          </span>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {selectedTour.highlights.map((item) => (
+                  <span
+                    key={item}
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-foreground"
+                  >
+                    <CheckCircle2 className="size-3 text-primary" />
+                    {item}
+                  </span>
+                ))}
+              </div>
+
+              <div className="mt-3 grid gap-1.5">
+                {selectedTour.itinerary.map((step) => (
+                  <div
+                    key={step.day}
+                    className="rounded-lg border border-border/80 bg-background px-2.5 py-2 text-xs"
+                  >
+                    <span className="font-semibold text-primary">
+                      {step.day}:{" "}
+                    </span>
+                    <span className="font-medium text-foreground">
+                      {step.title}
+                    </span>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {step.desc}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span>Qty ({selectedTour.unitNoun}):</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={qty}
+                    onChange={(e) =>
+                      setQty(Math.max(1, Number(e.target.value) || 1))
+                    }
+                    className="h-8 w-16 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground"
+                  />
+                </label>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onExploreOnMap ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1 text-xs"
+                      onClick={() => onExploreOnMap(selectedTour)}
+                    >
+                      <Navigation className="size-3.5" />
+                      Explore on Map
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 gap-1 text-xs"
+                    onClick={() => onBuildTourPlan(selectedTour)}
+                  >
+                    <Compass className="size-3.5" />
+                    Build {selectedTour.stops.length}-Stop Plan on Map
                   </Button>
                 </div>
               </div>
             </div>
-          );
-        })}
+          </div>
+        ) : null}
       </div>
     </section>
   );
