@@ -168,6 +168,43 @@ function filterNearbyByRange(
   }));
 }
 
+const CURRENT_LOCATION_ID = "__current_location__";
+
+function buildCurrentLocationDetails(
+  coords: { lat: number; lng: number },
+  groups: NearbyGroup[],
+): PlaceDetails {
+  const allPlaces = groups.flatMap((g) => g.places);
+  let nearestAddress = "";
+  if (allPlaces.length) {
+    const nearest = allPlaces.reduce((best, p) =>
+      distanceKm(coords, p) < distanceKm(coords, best) ? p : best,
+    );
+    const parts = nearest.address
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    nearestAddress =
+      parts.length >= 2 ? `Near ${parts.slice(-3).join(", ")}` : nearest.address;
+  }
+  const coordsText = `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
+  return {
+    id: CURRENT_LOCATION_ID,
+    name: "Your current location",
+    address: nearestAddress || coordsText,
+    lat: coords.lat,
+    lng: coords.lng,
+    primaryType: "Current location",
+    mapsUri: `https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`,
+    reviews: [],
+    photos: [],
+    parkingStatus: "unknown",
+    parkingTypes: [],
+    hours: [],
+  };
+}
+
+
 async function searchPlacesPaginated({
   query,
   apiKey,
@@ -551,12 +588,21 @@ function Index() {
   const selectMutation = useMutation({
     mutationFn: async ({ place, range, version }: { place: PlaceLite; range: number; version: number }) => {
       explorationSignal();
+      const effectiveKey = userKey || activeUserKey();
+      if (place.id === CURRENT_LOCATION_ID) {
+        const rawNearby = effectiveKey
+          ? await getNearbyWithKey(effectiveKey, place.lat, place.lng, range)
+          : await doNearby({ data: { lat: place.lat, lng: place.lng, rangeKm: range } });
+        const n = filterNearbyByRange(rawNearby, { lat: place.lat, lng: place.lng }, range);
+        const d = buildCurrentLocationDetails({ lat: place.lat, lng: place.lng }, n);
+        return { d, n, version };
+      }
       const [d, rawNearby] = await Promise.all([
-        userKey
-          ? getPlaceDetailsWithKey(userKey, place.id)
+        effectiveKey
+          ? getPlaceDetailsWithKey(effectiveKey, place.id)
           : doDetails({ data: { placeId: place.id } }),
-        userKey
-          ? getNearbyWithKey(userKey, place.lat, place.lng, range)
+        effectiveKey
+          ? getNearbyWithKey(effectiveKey, place.lat, place.lng, range)
           : doNearby({ data: { lat: place.lat, lng: place.lng, rangeKm: range } }),
       ]);
       const n = filterNearbyByRange(rawNearby, { lat: d.lat, lng: d.lng }, range);
@@ -904,9 +950,11 @@ function Index() {
     [details, navigate, tourAtDestination, tourIncludeEV],
   );
 
+  const hasCustomTourHandoffRef = useRef(false);
   useEffect(() => {
     const handoff = consumeCustomTourHandoff();
     if (!handoff) return;
+    hasCustomTourHandoffRef.current = true;
     const dest = handoff.destination;
     setDetails((prev) =>
       prev && prev.id === dest.id
@@ -1272,15 +1320,56 @@ function Index() {
     [closeSuggestions, selectById],
   );
 
-  // Open a shared link like /?place=<id> straight into that place's details.
+  const loadCurrentLocation = useCallback(
+    async (range: number, silent = false) => {
+      try {
+        const loc = await getMyLocation();
+        const version = ++requestVersion.current;
+        const currentPlace: PlaceLite = {
+          id: CURRENT_LOCATION_ID,
+          name: "Your current location",
+          address: `${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`,
+          lat: loc.lat,
+          lng: loc.lng,
+        };
+        setNearMeMode(false);
+        setRoute(null);
+        setRouteStops(null);
+        setRouteWaypoints([]);
+        setPlanRouteOn(false);
+        setLastPlace(currentPlace);
+        setCenter(loc);
+        setSheet("half");
+        setFullMap(false);
+        selectMutation.mutate({ place: currentPlace, range, version });
+      } catch {
+        if (!silent) {
+          setError("Location permission is needed to load nearby places around you.");
+        }
+      }
+    },
+    [selectMutation],
+  );
+
+  // Open a shared link like /?place=<id> straight into that place's details,
+  // or automatically load the user's current location and nearby details on open.
   const openedShared = useRef(false);
   useEffect(() => {
     if (openedShared.current || authLoading || searchAccessLoading) return;
-    openedShared.current = true;
     const id = new URLSearchParams(window.location.search).get("place");
-    if (!id) return;
-    selectById(id);
-  }, [authLoading, searchAccessLoading, selectById]);
+    if (id) {
+      openedShared.current = true;
+      selectById(id);
+      return;
+    }
+    if (hasCustomTourHandoffRef.current) {
+      openedShared.current = true;
+      return;
+    }
+    if (!session || !canSearch) return;
+    openedShared.current = true;
+    void loadCurrentLocation(rangeKm, true);
+  }, [authLoading, searchAccessLoading, session, canSearch, selectById, loadCurrentLocation, rangeKm]);
 
   const changeRange = (km: number) => {
     if (session && !canSearch) {
@@ -2614,9 +2703,21 @@ function Index() {
             <div className="py-4">
               <h2 className="text-base font-semibold">Pick a spot to see the full picture</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Search any place across Bengaluru — you'll get its rating and real reviews, plus
-                parking nearby, street food stalls, shopping, and the things worth seeing there.
+                Search any place across India — or load nearby parking, hotels & stays, street food,
+                shopping, EV charging, and must-see spots around your current location.
               </p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-3 gap-1.5"
+                onClick={() => {
+                  if (!requireSearchAccess()) return;
+                  void loadCurrentLocation(rangeKm, false);
+                }}
+              >
+                <LocateFixed className="size-4" />
+                Show nearby around my location ({rangeKm} km)
+              </Button>
               {routePanel}
               {savedTourPlansCard}
             </div>
@@ -2625,7 +2726,7 @@ function Index() {
           ) : (
             <>
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => { if (!requireSearchAccess(details.id)) return; setNearby([]); selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current }); }} disabled={selectMutation.isPending}><RefreshCw className="size-4" />Refresh details</Button>
+                <Button size="sm" variant="outline" onClick={() => { if (!requireSearchAccess(details.id)) return; setNearby([]); if (details.id === CURRENT_LOCATION_ID) { void loadCurrentLocation(rangeKm, false); return; } selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current }); }} disabled={selectMutation.isPending}><RefreshCw className="size-4" />{details.id === CURRENT_LOCATION_ID ? "Refresh location" : "Refresh details"}</Button>
                 <Button
                   size="sm"
                   variant="secondary"
@@ -2765,6 +2866,7 @@ function Index() {
                 <p className="mt-2 text-sm text-foreground/90">{details.summary}</p>
               ) : null}
 
+              {details.id !== CURRENT_LOCATION_ID ? (
               <div className="mt-3 rounded-lg border border-border bg-background p-3">
                 <div className="flex items-start gap-2.5">
                   <CircleParking className="mt-0.5 size-5 shrink-0 text-primary" />
@@ -2795,6 +2897,7 @@ function Index() {
                   </div>
                 </div>
               </div>
+              ) : null}
 
               <div className="mt-3 flex flex-wrap gap-2 text-xs">
                 {details.primaryType ? <Badge variant="secondary">{details.primaryType}</Badge> : null}
@@ -2830,7 +2933,7 @@ function Index() {
 
               {routePanel}
 
-              <SharePlaceCard details={details} nearby={nearby} />
+              {details.id !== CURRENT_LOCATION_ID ? <SharePlaceCard details={details} nearby={nearby} /> : null}
 
               <PromoStrip placeName={details.name} />
 
