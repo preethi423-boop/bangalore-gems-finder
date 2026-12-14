@@ -64,6 +64,7 @@ export const MARKER_STYLE: Record<string, { color: string; glyph: string; label:
   streetfood: { color: "#ea580c", glyph: "", label: "Street food" },
   shopping: { color: "#7c3aed", glyph: "", label: "Shopping" },
   sights: { color: "#0f766e", glyph: "", label: "Must see" },
+  stays: { color: "#be185d", glyph: "H", label: "Hotels & stays" },
   cafes: { color: "#b45309", glyph: "", label: "Cafes & eats" },
   evcar: { color: "#16a34a", glyph: "⚡", label: "Car charging" },
   evbike: { color: "#84cc16", glyph: "⚡", label: "Bike charging" },
