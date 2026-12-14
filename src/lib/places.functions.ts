@@ -264,6 +264,12 @@ const CATEGORIES = [
   { key: "streetfood", label: "Street food", query: "street food", radius: 1200 },
   { key: "shopping", label: "Shopping", query: "shopping market mall", radius: 2000 },
   { key: "sights", label: "Must see", query: "tourist attraction landmark viewpoint", radius: 5000 },
+  {
+    key: "stays",
+    label: "Hotels & stays",
+    query: "hotel resort homestay lodge guest house stay",
+    radius: 5000,
+  },
   { key: "cafes", label: "Cafes & eats", query: "cafe restaurant", radius: 1200 },
   { key: "evcar", label: "Car charging", query: "electric car charging station", radius: 5000 },
   {

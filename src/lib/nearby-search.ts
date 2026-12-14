@@ -11,7 +11,7 @@ const NEARBY_WORD_PATTERN =
   /\b(nearby|near me|around me|closest|nearest|near here|close by)\b/i;
 
 const GENERIC_CATEGORY_PATTERN =
-  /\b(charging station|ev charging|ev charger|charger|parking|petrol|fuel|gas station|hospital|clinic|pharmacy|medical|atm|bank|shopping mall|mall|supermarket|grocery|restaurant|cafe|coffee|street food|hotel|police|metro|bus stop|gym|park|temple|salon)\b/i;
+  /\b(charging station|ev charging|ev charger|charger|parking|petrol|fuel|gas station|hospital|clinic|pharmacy|medical|atm|bank|shopping mall|mall|supermarket|grocery|restaurant|cafe|coffee|street food|hotel|resort|homestay|lodge|stay|guest house|police|metro|bus stop|gym|park|temple|salon)\b/i;
 
 export function parseNearbyQuery(rawQuery: string): {
   isNearby: boolean;
@@ -39,8 +39,9 @@ export function inferMarkerKind(query: string): string {
   const q = query.toLowerCase();
   if (/\b(ev|charging|charger)\b/.test(q)) return "evcar";
   if (/\b(parking|park my)\b/.test(q)) return "parking";
+  if (/\b(hotel|resort|homestay|lodge|hostel|motel|guest house|stay|accommodation|inn)\b/.test(q)) return "stays";
   if (/\b(mall|shop|shopping|store|market|supermarket)\b/.test(q)) return "shopping";
-  if (/\b(food|restaurant|hotel|eatery|biryani|dosa|chaat)\b/.test(q)) return "streetfood";
+  if (/\b(food|restaurant|eatery|biryani|dosa|chaat)\b/.test(q)) return "streetfood";
   if (/\b(cafe|coffee|tea|bakery)\b/.test(q)) return "cafes";
   return "sights";
 }
