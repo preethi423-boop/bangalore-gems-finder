@@ -10,6 +10,7 @@ import {
   UtensilsCrossed,
   ShoppingBag,
   Camera,
+  BedDouble,
   Coffee,
   Phone,
   Globe,
@@ -130,6 +131,7 @@ const GROUP_ICON: Record<string, typeof Car> = {
   streetfood: UtensilsCrossed,
   shopping: ShoppingBag,
   sights: Camera,
+  stays: BedDouble,
   cafes: Coffee,
   evcar: Zap,
   evbike: Bike,
@@ -2043,7 +2045,7 @@ function Index() {
 
           {selectMutation.isPending || selectByIdMutation.isPending ? (
             <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> Gathering parking, street food and sights…
+              <Loader2 className="size-4 animate-spin" /> Gathering parking, hotels & stays, street food and sights…
             </p>
           ) : tourPanelOpen && details ? (
             tourPlannerPanel
