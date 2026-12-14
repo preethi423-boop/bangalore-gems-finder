@@ -1,3 +1,4 @@
+import type { PlaceLite } from "./places.functions";
 import type { TourCategory } from "./tour-route";
 
 export type TravelSeason = "winter" | "summer" | "monsoon" | "festive";
@@ -46,9 +47,31 @@ export type SeasonalTourPlan = {
   parkingVerified: boolean;
   hotelIncluded: boolean;
   recommendedTourCategories: TourCategory[];
+  /** Ordered list of all places included in this tour; last stop is the final destination. */
+  stops: PlaceLite[];
   highlights: string[];
   itinerary: TourItineraryDay[];
 };
+
+function makeStop(
+  id: string,
+  name: string,
+  address: string,
+  lat: number,
+  lng: number,
+  primaryType: string,
+  rating = 4.6,
+): PlaceLite {
+  return {
+    id: `seasonal-${id}`,
+    name,
+    address,
+    lat,
+    lng,
+    rating,
+    primaryType,
+  };
+}
 
 export const SEASON_OPTIONS: SeasonalMeta[] = [
   {
@@ -117,7 +140,7 @@ export const TOUR_GROUP_OPTIONS: TourGroupMeta[] = [
 ];
 
 export function detectCurrentSeason(date: Date = new Date()): TravelSeason {
-  const month = date.getMonth(); // 0 = Jan, 11 = Dec
+  const month = date.getMonth();
   if (month === 11 || month <= 2) return "winter";
   if (month >= 3 && month <= 5) return "summer";
   if (month >= 6 && month <= 8) return "monsoon";
@@ -145,6 +168,13 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "waterfalls", "famous"],
+    stops: [
+      makeStop("eravikulam", "Eravikulam National Park", "Munnar, Kerala", 10.2007, 77.0566, "National Park", 4.7),
+      makeStop("munnar-tea-museum", "Tata Tea Museum", "Nullatanni, Munnar, Kerala", 10.0956, 77.0595, "Museum", 4.5),
+      makeStop("mattupetty-dam", "Mattupetty Dam", "Mattupetty, Munnar, Kerala", 10.1066, 77.1235, "Viewpoint", 4.5),
+      makeStop("kolukkumalai", "Kolukkumalai Tea Estate", "Suryanelli, Munnar, Kerala", 10.0793, 77.2206, "Hill Station", 4.8),
+      makeStop("alleppey-backwaters", "Alleppey Backwaters Finishing Point", "Alappuzha, Kerala", 9.5004, 76.3496, "Backwaters", 4.7),
+    ],
     highlights: [
       "Private tea-estate veranda stay",
       "Kolukkumalai sunrise & candlelight dinner",
@@ -176,6 +206,13 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "waterfalls"],
+    stops: [
+      makeStop("abbey-falls", "Abbey Falls", "Madikeri, Kodagu, Karnataka", 12.4572, 75.7164, "Waterfall", 4.5),
+      makeStop("rajas-seat", "Raja's Seat", "Stuart Hill, Madikeri, Karnataka", 12.4151, 75.7368, "Viewpoint", 4.5),
+      makeStop("mandalpatti", "Mandalpatti Viewpoint", "Kodagu, Karnataka", 12.5484, 75.7003, "Hill Station", 4.7),
+      makeStop("dubare-camp", "Dubare Elephant Camp", "Kushalnagar, Kodagu, Karnataka", 12.3712, 75.9022, "Eco Camp", 4.4),
+      makeStop("kabini-backwaters", "Kabini Backwaters", "Karapura, Mysuru, Karnataka", 11.9333, 76.2564, "Wildlife Sanctuary", 4.7),
+    ],
     highlights: [
       "Boutique coffee plantation villa",
       "Mandalpatti golden-hour ridge",
@@ -206,6 +243,13 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["famous", "hill_stations", "waterfalls"],
+    stops: [
+      makeStop("munnar-echo-point", "Echo Point Munnar", "Munnar, Kerala", 10.1235, 77.1528, "Scenic Spot", 4.4),
+      makeStop("periyar-lake", "Periyar Wildlife Sanctuary", "Thekkady, Kumily, Kerala", 9.6031, 77.1615, "Wildlife Sanctuary", 4.6),
+      makeStop("kumarakom-bird", "Kumarakom Bird Sanctuary", "Kumarakom, Kerala", 9.6274, 76.4285, "Bird Sanctuary", 4.5),
+      makeStop("alleppey-houseboat", "Alleppey Backwaters Jetty", "Alappuzha, Kerala", 9.5004, 76.3496, "Backwaters", 4.7),
+      makeStop("fort-kochi", "Fort Kochi Beach", "Fort Kochi, Kerala", 9.9658, 76.2421, "Heritage Coast", 4.6),
+    ],
     highlights: [
       "Kid & senior-friendly sightseeing pace",
       "Full-day Alleppey houseboat stay",
@@ -238,6 +282,13 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "famous", "temples"],
+    stops: [
+      makeStop("mysuru-palace", "Mysuru Palace", "Sayyaji Rao Rd, Mysuru, Karnataka", 12.3052, 76.6552, "Heritage Palace", 4.7),
+      makeStop("bandipur", "Bandipur Tiger Reserve", "Bandipur, Karnataka", 11.6664, 76.6292, "National Park", 4.6),
+      makeStop("ooty-botanical", "Government Botanical Garden", "Ooty, Tamil Nadu", 11.4189, 76.7114, "Botanical Garden", 4.5),
+      makeStop("doddabetta", "Doddabetta Peak", "Ooty, Tamil Nadu", 11.4008, 76.7358, "Mountain Peak", 4.5),
+      makeStop("sims-park-coonoor", "Sim's Park Coonoor", "Coonoor, Tamil Nadu", 11.3536, 76.7959, "Hill Park", 4.5),
+    ],
     highlights: [
       "Mysuru Palace evening illumination",
       "Nilgiri Heritage Toy Train ride",
@@ -269,6 +320,13 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["famous"],
+    stops: [
+      makeStop("fort-aguada", "Fort Aguada", "Sinquerim, Candolim, Goa", 15.4926, 73.7736, "Historic Fort", 4.5),
+      makeStop("baga-beach", "Baga Beach", "Baga, North Goa", 15.5553, 73.7517, "Beach", 4.5),
+      makeStop("anjuna-beach", "Anjuna Beach", "Anjuna, North Goa", 15.5736, 73.7407, "Beach", 4.5),
+      makeStop("chapora-fort", "Chapora Fort & Vagator Cliff", "Vagator, North Goa", 15.6063, 73.7366, "Sunset Fort", 4.6),
+      makeStop("assagao", "Assagao Cafe Strip", "Assagao, North Goa", 15.5955, 73.7755, "Dining Hub", 4.7),
+    ],
     highlights: [
       "Private pool villa near Vagator/Anjuna",
       "Sunset catamaran cruise & water sports",
@@ -300,6 +358,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["waterfalls", "famous"],
+    stops: [
+      makeStop("dandeli-rafting", "Kali River Rafting Point", "Dandeli, Uttara Kannada, Karnataka", 15.2465, 74.6186, "Adventure Sports", 4.6),
+      makeStop("mirjan-fort", "Mirjan Fort", "Kumta, Uttara Kannada, Karnataka", 14.4872, 74.4184, "Historic Fort", 4.6),
+      makeStop("kudle-beach", "Kudle Beach", "Gokarna, Karnataka", 14.5305, 74.3168, "Beach", 4.6),
+      makeStop("om-beach", "Om Beach", "Gokarna, Karnataka", 14.5194, 74.3227, "Beach", 4.6),
+    ],
     highlights: [
       "Kali River white-water rafting",
       "Kudle & Om Beach cliffside sunset cafes",
@@ -330,6 +394,13 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["famous", "temples"],
+    stops: [
+      makeStop("vittala-temple", "Vittala Temple Stone Chariot", "Hampi, Karnataka", 15.3422, 76.4754, "UNESCO Heritage", 4.8),
+      makeStop("lotus-mahal", "Lotus Mahal", "Hampi, Karnataka", 15.3186, 76.4694, "Heritage Monument", 4.7),
+      makeStop("tungabhadra-dam", "Tungabhadra Dam", "Hosapete, Karnataka", 15.2633, 76.3338, "Hydroelectric Dam", 4.5),
+      makeStop("pattadakal", "Pattadakal UNESCO Temples", "Pattadakal, Bagalkot, Karnataka", 15.9482, 75.8165, "UNESCO Heritage", 4.7),
+      makeStop("badami-caves", "Badami Cave Temples", "Badami, Bagalkot, Karnataka", 15.9186, 75.6852, "Cave Temples", 4.7),
+    ],
     highlights: [
       "ASI-certified history storytellers",
       "45-seater coach parking pre-mapped",
@@ -360,6 +431,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["famous", "temples"],
+    stops: [
+      makeStop("ranganathittu", "Ranganathittu Bird Sanctuary", "Srirangapatna, Karnataka", 12.4244, 76.6563, "Bird Sanctuary", 4.6),
+      makeStop("tipu-palace", "Tipu Sultan Summer Palace", "Daria Daulat Bagh, Srirangapatna", 12.4203, 76.6976, "History Museum", 4.5),
+      makeStop("mysuru-palace-school", "Mysuru Palace", "Sayyaji Rao Rd, Mysuru, Karnataka", 12.3052, 76.6552, "Heritage Palace", 4.7),
+      makeStop("mysuru-zoo", "Sri Chamarajendra Zoological Gardens", "Mysuru, Karnataka", 12.3022, 76.6641, "Conservation Zoo", 4.6),
+    ],
     highlights: [
       "Ranganathittu winter migratory birds",
       "Tipu Sultan Summer Palace history",
@@ -391,6 +468,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "waterfalls"],
+    stops: [
+      makeStop("silver-cascade", "Silver Cascade Falls", "Kodaikanal, Tamil Nadu", 10.2491, 77.5236, "Waterfall", 4.4),
+      makeStop("coakers-walk", "Coaker's Walk", "Kodaikanal, Tamil Nadu", 10.2297, 77.4937, "Viewpoint", 4.5),
+      makeStop("pillar-rocks", "Pillar Rocks Viewpoint", "Kodaikanal, Tamil Nadu", 10.2102, 77.4682, "Hill Viewpoint", 4.5),
+      makeStop("kodaikanal-lake", "Kodaikanal Lake", "Kodaikanal, Tamil Nadu", 10.2345, 77.4861, "Hill Lake", 4.6),
+    ],
     highlights: ["Cool 18°C pine forest cottage", "Kodai Lake boating & Coaker’s Walk", "EV fast chargers on NH-44"],
     itinerary: [
       { day: "Day 1", title: "Pine Forest Check-in", desc: "Cool mountain climb and cozy bonfire evening." },
@@ -417,6 +500,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "famous", "temples"],
+    stops: [
+      makeStop("shimla-ridge", "The Ridge Shimla", "Mall Rd, Shimla, Himachal Pradesh", 31.1048, 77.1734, "Hill Station", 4.7),
+      makeStop("kufri", "Kufri Fun World & Peak", "Kufri, Himachal Pradesh", 31.0979, 77.2678, "Mountain View", 4.4),
+      makeStop("hadimba-temple", "Hidimba Devi Temple", "Manali, Himachal Pradesh", 32.2484, 77.1809, "Heritage Temple", 4.7),
+      makeStop("solang-valley", "Solang Valley", "Manali, Himachal Pradesh", 32.3161, 77.1574, "Snow Valley", 4.7),
+    ],
     highlights: ["Atal Tunnel & Solang Valley snow play", "Apple orchard family resort", "Mountain SUV & verified stays"],
     itinerary: [
       { day: "Day 1", title: "Shimla Ridge Arrival", desc: "Pine valley drive & Mall Road stroll." },
@@ -444,7 +533,13 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     evReady: false,
     parkingVerified: true,
     hotelIncluded: true,
-    recommendedTourCategories: ["waterfalls", "famous", "meditation"],
+    recommendedTourCategories: ["waterfalls", "famous"],
+    stops: [
+      makeStop("shivpuri-rafting", "Shivpuri Rafting Point", "Shivpuri, Rishikesh, Uttarakhand", 30.1369, 78.3894, "Rafting Hub", 4.7),
+      makeStop("neer-garh", "Neer Garh Waterfall", "Tapovan, Rishikesh, Uttarakhand", 30.1419, 78.3347, "Waterfall", 4.5),
+      makeStop("laxman-jhula", "Tapovan & Laxman Jhula", "Rishikesh, Uttarakhand", 30.1265, 78.3298, "Riverside Cafes", 4.6),
+      makeStop("triveni-ghat", "Triveni Ghat", "Rishikesh, Uttarakhand", 30.1033, 78.2994, "Ganga Aarti", 4.7),
+    ],
     highlights: ["16 km Ganga Grade-III rafting", "Cliff jumping & riverside camp", "Tapovan sunset cafe hop"],
     itinerary: [
       { day: "Day 1", title: "Shivpuri Camp & Ganga Aarti", desc: "Camp check-in and riverside acoustic evening." },
@@ -472,6 +567,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "famous"],
+    stops: [
+      makeStop("mudumalai", "Mudumalai Tiger Reserve", "Theppakadu, Nilgiris, Tamil Nadu", 11.5924, 76.5656, "Wildlife Sanctuary", 4.6),
+      makeStop("pykara-falls", "Pykara Waterfalls & Lake", "Pykara, Ooty, Tamil Nadu", 11.4622, 76.5979, "Waterfall", 4.5),
+      makeStop("ooty-tea-factory", "Ooty Tea Factory & Museum", "Doddabetta Rd, Ooty, Tamil Nadu", 11.4046, 76.7267, "Educational Museum", 4.4),
+      makeStop("coonoor-station", "Coonoor Heritage Railway Station", "Coonoor, Tamil Nadu", 11.3446, 76.7931, "UNESCO Railway", 4.6),
+    ],
     highlights: ["Botanical garden taxonomy walk", "Mudumalai conservation talk", "Safe dorms & bus parking"],
     itinerary: [
       { day: "Day 1", title: "Mudumalai Eco-Drive", desc: "Biodiversity briefing and Ooty campus check-in." },
@@ -500,6 +601,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "waterfalls"],
+    stops: [
+      makeStop("mullayanagiri", "Mullayanagiri Peak", "Chikmagalur, Karnataka", 13.3909, 75.7213, "Mountain Peak", 4.7),
+      makeStop("jhari-falls", "Jhari Waterfalls", "Chikmagalur, Karnataka", 13.4167, 75.7536, "Waterfall", 4.6),
+      makeStop("baba-budangiri", "Baba Budangiri", "Chikmagalur, Karnataka", 13.4375, 75.7647, "Hill Range", 4.6),
+      makeStop("coffee-museum-ckm", "Coffee Museum Chikmagalur", "Dasarahalli, Chikmagalur, Karnataka", 13.3372, 75.7885, "Museum", 4.5),
+    ],
     highlights: ["Mullayanagiri cloud deck", "Private estate filter coffee tasting", "NH-75 EV fast chargers"],
     itinerary: [
       { day: "Day 1", title: "Monsoon Ghat Drive", desc: "Malnad lunch and mist-deck estate check-in." },
@@ -526,6 +633,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["waterfalls", "hill_stations", "famous"],
+    stops: [
+      makeStop("edakkal-caves", "Edakkal Caves", "Nenmeni, Wayanad, Kerala", 11.6269, 76.2344, "Heritage Caves", 4.5),
+      makeStop("banasura-dam", "Banasura Sagar Dam", "Padinjarathara, Wayanad, Kerala", 11.6704, 75.9577, "Reservoir", 4.6),
+      makeStop("pookode-lake", "Pookode Lake", "Vythiri, Wayanad, Kerala", 11.5425, 76.0273, "Hill Lake", 4.4),
+      makeStop("athirappilly", "Athirappilly Waterfalls", "Athirappilly, Thrissur, Kerala", 10.2851, 76.5698, "Waterfall", 4.7),
+    ],
     highlights: ["Banasura Sagar misty dam", "Athirappilly safe viewing decks", "Family resort with indoor games"],
     itinerary: [
       { day: "Day 1", title: "Bandipur to Wayanad", desc: "Lush monsoon canopy drive & resort check-in." },
@@ -553,6 +666,11 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["hill_stations", "waterfalls"],
+    stops: [
+      makeStop("manjarabad-fort", "Manjarabad Fort", "Sakleshpur, Hassan, Karnataka", 12.9182, 75.7582, "Star Fort", 4.5),
+      makeStop("bisle-ghat", "Bisle Viewpoint", "Sakleshpur, Karnataka", 12.7244, 75.6894, "Ghat Viewpoint", 4.7),
+      makeStop("mallalli-falls", "Mallalli Falls", "Somwarpet, Kodagu, Karnataka", 12.6904, 75.7579, "Waterfall", 4.6),
+    ],
     highlights: ["4x4 mud-trail off-roading", "Private hillside villa with BBQ", "Manjarabad star-shaped fort"],
     itinerary: [
       { day: "Day 1", title: "Shiradi Ghat Convoy", desc: "Manjarabad fort mist walk & rain BBQ night." },
@@ -579,6 +697,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["waterfalls", "famous"],
+    stops: [
+      makeStop("sakrebailu", "Sakrebailu Elephant Camp", "Shivamogga, Karnataka", 13.8482, 75.5159, "Eco Camp", 4.5),
+      makeStop("kuppalli", "Kuvempu Kuppalli Museum", "Thirthahalli, Shivamogga, Karnataka", 13.6056, 75.3182, "Literary Museum", 4.7),
+      makeStop("agumbe-sunset", "Agumbe Rainforest Viewpoint", "Agumbe, Shivamogga, Karnataka", 13.5029, 75.0879, "Rainforest", 4.6),
+      makeStop("jog-falls", "Jog Falls Viewpoint", "Sagara, Shivamogga, Karnataka", 14.2294, 74.8126, "Waterfall", 4.7),
+    ],
     highlights: ["Western Ghats rainforest ecology talk", "Jog Falls safe viewing pavilion", "Sakrebailu Elephant Camp"],
     itinerary: [
       { day: "Day 1", title: "Sakrebailu Elephant Camp", desc: "Conservation session & Shivamogga hotel stay." },
@@ -607,6 +731,12 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["famous", "temples"],
+    stops: [
+      makeStop("city-palace-udr", "City Palace Udaipur", "Old City, Udaipur, Rajasthan", 24.5764, 73.6835, "Heritage Palace", 4.7),
+      makeStop("lake-pichola", "Lake Pichola Boating Point", "Udaipur, Rajasthan", 24.572, 73.679, "Lake", 4.7),
+      makeStop("sajjangarh", "Sajjangarh Monsoon Palace", "Udaipur, Rajasthan", 24.5937, 73.6391, "Sunset Palace", 4.5),
+      makeStop("fateh-sagar", "Fateh Sagar Lake", "Udaipur, Rajasthan", 24.6005, 73.6736, "Lake Promenade", 4.7),
+    ],
     highlights: ["Lake Pichola lantern boat ride", "Illuminated Old City rooftop dining", "Heritage boutique haveli"],
     itinerary: [
       { day: "Day 1", title: "Lake Pichola Cruise", desc: "Heritage welcome & sunset lantern views." },
@@ -634,6 +764,11 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["famous", "temples"],
+    stops: [
+      makeStop("chamundi-hill", "Chamundeshwari Temple", "Chamundi Hill, Mysuru, Karnataka", 12.2724, 76.6708, "Hill Temple", 4.7),
+      makeStop("mysuru-palace-dasara", "Mysuru Palace", "Sayyaji Rao Rd, Mysuru, Karnataka", 12.3052, 76.6552, "Heritage Palace", 4.7),
+      makeStop("brindavan-gardens", "Brindavan Gardens", "KRS Dam, Mandya, Karnataka", 12.4217, 76.5728, "Gardens", 4.4),
+    ],
     highlights: ["100,000-bulb palace illumination", "Chamundi Hill sunrise darshan", "Pre-mapped festive parking zones"],
     itinerary: [
       { day: "Day 1", title: "Palace Lighting Evening", desc: "Skip traffic with Namma Spot parking pins." },
@@ -660,6 +795,11 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["waterfalls", "famous"],
+    stops: [
+      makeStop("dudhsagar", "Dudhsagar Falls Jeep Point", "Kulem, Goa", 15.3144, 74.3143, "Waterfall", 4.7),
+      makeStop("fontainhas", "Fontainhas Latin Quarter", "Panaji, Goa", 15.4959, 73.8303, "Heritage Quarter", 4.6),
+      makeStop("morjim-beach", "Morjim Beach", "Morjim, North Goa", 15.6317, 73.7336, "Beach", 4.6),
+    ],
     highlights: ["Opening-season beach shacks", "Dudhsagar Falls 4x4 jeep trip", "Pool villa with private parking"],
     itinerary: [
       { day: "Day 1", title: "Morjim Sunset & Villa", desc: "Beach club dinner & squad pool night." },
@@ -687,6 +827,11 @@ export const SEASONAL_TOUR_PLANS: SeasonalTourPlan[] = [
     parkingVerified: true,
     hotelIncluded: true,
     recommendedTourCategories: ["famous", "temples"],
+    stops: [
+      makeStop("virupaksha", "Virupaksha Temple Hampi", "Hampi, Karnataka", 15.335, 76.46, "Heritage Temple", 4.8),
+      makeStop("pattadakal-festive", "Pattadakal UNESCO Temples", "Pattadakal, Karnataka", 15.9482, 75.8165, "UNESCO Heritage", 4.7),
+      makeStop("aihole", "Aihole Durga Temple Complex", "Aihole, Bagalkot, Karnataka", 16.0192, 75.8825, "Heritage Temple", 4.7),
+    ],
     highlights: ["Green boulder valley weather", "Vijayanagara architecture workbook", "Dedicated coach parking bays"],
     itinerary: [
       { day: "Day 1", title: "Vittala Temple & Royal Area", desc: "History storytelling & stone chariot sketching." },
