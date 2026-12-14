@@ -1351,25 +1351,22 @@ function Index() {
     [selectMutation],
   );
 
-  // Open a shared link like /?place=<id> straight into that place's details,
-  // or automatically load the user's current location and nearby details on open.
+  // Open a shared link like /?place=<id> straight into that place's details.
+  // Otherwise keep the home screen visible and silently center the map on current location.
   const openedShared = useRef(false);
   useEffect(() => {
     if (openedShared.current || authLoading || searchAccessLoading) return;
+    openedShared.current = true;
     const id = new URLSearchParams(window.location.search).get("place");
     if (id) {
-      openedShared.current = true;
       selectById(id);
       return;
     }
-    if (hasCustomTourHandoffRef.current) {
-      openedShared.current = true;
-      return;
-    }
-    if (!session || !canSearch) return;
-    openedShared.current = true;
-    void loadCurrentLocation(rangeKm, true);
-  }, [authLoading, searchAccessLoading, session, canSearch, selectById, loadCurrentLocation, rangeKm]);
+    if (hasCustomTourHandoffRef.current) return;
+    void getMyLocation()
+      .then((loc) => setCenter(loc))
+      .catch(() => {});
+  }, [authLoading, searchAccessLoading, selectById]);
 
   const changeRange = (km: number) => {
     if (session && !canSearch) {
@@ -2716,7 +2713,7 @@ function Index() {
                 }}
               >
                 <LocateFixed className="size-4" />
-                Show nearby around my location ({rangeKm} km)
+                Show nearby around your location ({rangeKm} km)
               </Button>
               {routePanel}
               {savedTourPlansCard}
