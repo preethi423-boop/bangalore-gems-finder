@@ -103,3 +103,15 @@ it("falls back to text search if autocomplete endpoint fails", async () => {
     },
   ]);
 });
+
+it("queries nearby hotels and stays around the selected location", async () => {
+  const requests: Record<string, any>[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return Response.json({ places: [] });
+  }));
+  const groups = await getNearbyWithKey("test", 12.97, 77.59, 5);
+  const staysReq = requests.find(r => r.textQuery === "hotel resort homestay lodge guest house stay");
+  expect(staysReq?.locationBias.circle).toEqual({ center: { latitude: 12.97, longitude: 77.59 }, radius: 5000 });
+  expect(groups.find(g => g.key === "stays")?.label).toBe("Hotels & stays");
+});
