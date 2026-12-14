@@ -53,6 +53,34 @@ export type SeasonalTourPlan = {
   itinerary: TourItineraryDay[];
 };
 
+export type SeasonalTourAction = {
+  mode: "build" | "search";
+  tour: SeasonalTourPlan;
+};
+
+const SEASONAL_TOUR_HANDOFF_KEY = "namma_spot_seasonal_tour_handoff_v1";
+
+export function saveSeasonalTourAction(action: SeasonalTourAction): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(SEASONAL_TOUR_HANDOFF_KEY, JSON.stringify(action));
+  } catch {
+    // Ignore restricted WebView storage errors.
+  }
+}
+
+export function consumeSeasonalTourAction(): SeasonalTourAction | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(SEASONAL_TOUR_HANDOFF_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(SEASONAL_TOUR_HANDOFF_KEY);
+    return JSON.parse(raw) as SeasonalTourAction;
+  } catch {
+    return null;
+  }
+}
+
 function makeStop(
   id: string,
   name: string,
