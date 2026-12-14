@@ -39,6 +39,7 @@ import {
   LocateFixed,
   Play,
   Compass,
+  Sparkles,
 } from "lucide-react";
 import { MapView, type MapMarker } from "@/components/MapView";
 import { SharePlaceCard } from "@/components/SharePlaceCard";
@@ -46,6 +47,8 @@ import { PlacePhotos } from "@/components/PlacePhotos";
 import { AccountMenu } from "@/components/AccountMenu";
 import { FavoritesSheet } from "@/components/FavoritesSheet";
 import { PromoStrip } from "@/components/PromoStrip";
+import { SeasonalTourSuggestions } from "@/components/SeasonalTourSuggestions";
+import type { SeasonalTourPlan } from "@/lib/seasonal-tours";
 import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1779,6 +1782,42 @@ function Index() {
   ) : null;
 
 
+  const handleExploreSeasonalTour = (tour: SeasonalTourPlan) => {
+    if (session && !canSearch) {
+      requireSearchAccess();
+      return;
+    }
+    suppressSuggestionsRef.current = true;
+    closeSuggestions();
+    setQuery(tour.destinationQuery);
+    runSearch(tour.destinationQuery, rangeKm, false);
+  };
+
+  const handlePlanSeasonalTour = (tour: SeasonalTourPlan) => {
+    if (session && !canSearch) {
+      requireSearchAccess();
+      return;
+    }
+    setTourCategories(tour.recommendedTourCategories);
+    suppressSuggestionsRef.current = true;
+    closeSuggestions();
+    setQuery(tour.destinationQuery);
+    runSearch(tour.destinationQuery, rangeKm, false);
+  };
+
+  const openSeasonalTours = () => {
+    if (details || route) {
+      clearSelection();
+    }
+    setFullMap(false);
+    setSheet("full");
+    requestAnimationFrame(() => {
+      document
+        .getElementById("seasonal-tours-section")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
   return (
     <main className="relative flex h-screen w-full flex-col overflow-hidden bg-background">
       <div className="absolute inset-0">
@@ -2033,6 +2072,13 @@ function Index() {
             >
               <LocateFixed className="size-3 sm:size-3.5" /> Near me
             </button>
+            <button
+              type="button"
+              onClick={openSeasonalTours}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary backdrop-blur transition hover:bg-primary hover:text-primary-foreground sm:px-3 sm:text-xs"
+            >
+              <Sparkles className="size-3 sm:size-3.5" /> Seasonal tours
+            </button>
             <div
               role="group"
               aria-label="Search range"
@@ -2185,6 +2231,10 @@ function Index() {
                 parking nearby, street food stalls, shopping, and the things worth seeing there.
               </p>
               {routePanel}
+              <SeasonalTourSuggestions
+                onExploreOnMap={handleExploreSeasonalTour}
+                onPlanTour={handlePlanSeasonalTour}
+              />
             </div>
           ) : tourPanelOpen ? (
             tourPlannerPanel
