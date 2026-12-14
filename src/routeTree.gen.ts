@@ -15,6 +15,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CustomTourRouteImport } from './routes/custom-tour'
 import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as DemoVideosRouteImport } from './routes/demo-videos'
+import { Route as SeasonalToursRouteImport } from './routes/seasonal-tours'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiPublicExploreRouteImport } from './routes/api/public/explore'
@@ -49,6 +50,11 @@ const DemoVideosRoute = DemoVideosRouteImport.update({
   path: '/demo-videos',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SeasonalToursRoute = SeasonalToursRouteImport.update({
+  id: '/seasonal-tours',
+  path: '/seasonal-tours',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SubscriptionRoute = SubscriptionRouteImport.update({
   id: '/subscription',
   path: '/subscription',
@@ -77,6 +83,7 @@ export interface FileRoutesByFullPath {
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/demo-videos': typeof DemoVideosRoute
+  '/seasonal-tours': typeof SeasonalToursRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/api/public/explore': typeof ApiPublicExploreRoute
@@ -88,6 +95,7 @@ export interface FileRoutesByTo {
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/demo-videos': typeof DemoVideosRoute
+  '/seasonal-tours': typeof SeasonalToursRoute
   '/subscription': typeof SubscriptionRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/api/public/explore': typeof ApiPublicExploreRoute
@@ -101,6 +109,7 @@ export interface FileRoutesById {
   '/custom-tour': typeof CustomTourRoute
   '/delete-account': typeof DeleteAccountRoute
   '/demo-videos': typeof DemoVideosRoute
+  '/seasonal-tours': typeof SeasonalToursRoute
   '/subscription': typeof SubscriptionRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/api/public/explore': typeof ApiPublicExploreRoute
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/custom-tour'
     | '/delete-account'
     | '/demo-videos'
+    | '/seasonal-tours'
     | '/subscription'
     | '/admin'
     | '/api/public/explore'
@@ -125,6 +135,7 @@ export interface FileRouteTypes {
     | '/custom-tour'
     | '/delete-account'
     | '/demo-videos'
+    | '/seasonal-tours'
     | '/subscription'
     | '/admin'
     | '/api/public/explore'
@@ -137,6 +148,7 @@ export interface FileRouteTypes {
     | '/custom-tour'
     | '/delete-account'
     | '/demo-videos'
+    | '/seasonal-tours'
     | '/subscription'
     | '/_authenticated/admin'
     | '/api/public/explore'
@@ -150,6 +162,7 @@ export interface RootRouteChildren {
   CustomTourRoute: typeof CustomTourRoute
   DeleteAccountRoute: typeof DeleteAccountRoute
   DemoVideosRoute: typeof DemoVideosRoute
+  SeasonalToursRoute: typeof SeasonalToursRoute
   SubscriptionRoute: typeof SubscriptionRoute
   ApiPublicExploreRoute: typeof ApiPublicExploreRoute
   ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
@@ -197,6 +210,13 @@ declare module '@tanstack/react-router' {
       path: '/demo-videos'
       fullPath: '/demo-videos'
       preLoaderRoute: typeof DemoVideosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/seasonal-tours': {
+      id: '/seasonal-tours'
+      path: '/seasonal-tours'
+      fullPath: '/seasonal-tours'
+      preLoaderRoute: typeof SeasonalToursRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/subscription': {
@@ -248,6 +268,7 @@ const rootRouteChildren: RootRouteChildren = {
   CustomTourRoute: CustomTourRoute,
   DeleteAccountRoute: DeleteAccountRoute,
   DemoVideosRoute: DemoVideosRoute,
+  SeasonalToursRoute: SeasonalToursRoute,
   SubscriptionRoute: SubscriptionRoute,
   ApiPublicExploreRoute: ApiPublicExploreRoute,
   ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
