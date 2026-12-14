@@ -90,6 +90,7 @@ import {
   computeRouteWithKey,
   computeEVRouteWithKey,
   computeTourRouteWithKey,
+  computeCustomTourRouteWithKey,
   type RouteResult,
   type TourPlanResult,
 } from "@/lib/places-direct";
@@ -2280,6 +2281,63 @@ function Index() {
   ) : null;
 
 
+  const buildSeasonalTourMutation = useMutation({
+    mutationFn: async (tour: SeasonalTourPlan) => {
+      explorationSignal();
+      const key = userKey || (await getDefaultMapsKey().catch(() => ""));
+      if (!key) throw new Error("no-key");
+      if (!tour.stops.length) throw new Error("no-stops");
+      const version = ++requestVersion.current;
+      const origin = await getMyLocation();
+      const destination = tour.stops[tour.stops.length - 1];
+      const selectedPlaces = tour.stops.length > 1 ? tour.stops.slice(0, -1) : tour.stops;
+      const plan = await computeCustomTourRouteWithKey(key, origin, destination, selectedPlaces, {
+        routeMode: "origin_to_destination",
+        includeEV: tour.evReady,
+        evIntervalKm: 150,
+        optimizeOrder: true,
+      });
+      explorationSignal();
+      return { tour, destination, plan, version };
+    },
+    onSuccess: ({ tour, destination, plan, version }) => {
+      if (version !== requestVersion.current) return;
+      setDetails({
+        ...destination,
+        name: `${tour.title} — ${destination.name}`,
+        reviews: [],
+        photos: [],
+        parkingStatus: tour.parkingVerified ? "available" : "unknown",
+        parkingTypes: tour.parkingVerified ? ["Verified tour parking"] : [],
+        hours: [],
+      });
+      setCenter({ lat: destination.lat, lng: destination.lng });
+      setRoute(plan);
+      setTourPlan({ ...plan, categories: tour.recommendedTourCategories, isCustom: true });
+      setSelectedTourHotels([]);
+      setTourIncludeEV(tour.evReady);
+      setTourAtDestination(false);
+      setTourCategories(tour.recommendedTourCategories);
+      setRouteStops([
+        ...plan.tourStops.map((stop) =>
+          stop.kind === "ev"
+            ? `EV charge (${stop.checkpointKm} km): ${stop.place.name}`
+            : `Tour stop #${stop.rank}: ${stop.place.name}`,
+        ),
+        `Destination: ${destination.name}`,
+      ]);
+      setRouteWaypoints(
+        plan.tourStops.map((stop) => ({ lat: stop.place.lat, lng: stop.place.lng })),
+      );
+      setPlanRouteOn(false);
+      setTourPanelOpen(true);
+      setError(null);
+      setFullMap(false);
+      setSheet("half");
+    },
+    onError: routeError,
+  });
+
   const handleExploreSeasonalTour = (tour: SeasonalTourPlan) => {
     if (session && !canSearch) {
       requireSearchAccess();
@@ -2291,16 +2349,15 @@ function Index() {
     runSearch(tour.destinationQuery, rangeKm, false);
   };
 
-  const handlePlanSeasonalTour = (tour: SeasonalTourPlan) => {
+  const handleBuildSeasonalTour = (tour: SeasonalTourPlan) => {
     if (session && !canSearch) {
       requireSearchAccess();
       return;
     }
-    setTourCategories(tour.recommendedTourCategories);
     suppressSuggestionsRef.current = true;
     closeSuggestions();
-    setQuery(tour.destinationQuery);
-    runSearch(tour.destinationQuery, rangeKm, false);
+    closeSearchResults();
+    buildSeasonalTourMutation.mutate(tour);
   };
 
   const openSeasonalTours = () => {
@@ -2765,7 +2822,12 @@ function Index() {
               {savedTourPlansCard}
               <SeasonalTourSuggestions
                 onExploreOnMap={handleExploreSeasonalTour}
-                onPlanTour={handlePlanSeasonalTour}
+                onBuildTourPlan={handleBuildSeasonalTour}
+                buildingTourId={
+                  buildSeasonalTourMutation.isPending
+                    ? (buildSeasonalTourMutation.variables?.id ?? null)
+                    : null
+                }
               />
             </div>
           ) : tourPanelOpen ? (
