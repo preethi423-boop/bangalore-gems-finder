@@ -453,11 +453,13 @@ function Index() {
       version,
       range,
       forceNearMe,
+      autoSelectFirst,
     }: {
       q: string;
       version: number;
       range: number;
       forceNearMe: boolean;
+      autoSelectFirst?: boolean;
     }) => {
       explorationSignal();
       const explicitNearMe = EXPLICIT_NEAR_ME_RE.test(q);
@@ -547,11 +549,28 @@ function Index() {
         radiusKm: range,
         queryText: q,
         version,
+        autoSelectFirst: Boolean(autoSelectFirst),
       };
     },
-    onSuccess: ({ data, distances, origin, usedCurrentLocation, wasNearby, radiusKm, queryText, version }) => {
+    onSuccess: ({ data, distances, origin, usedCurrentLocation, wasNearby, radiusKm, queryText, version, autoSelectFirst }) => {
       if (version !== searchVersion.current) return;
       setResults(data);
+      if (autoSelectFirst && data.length > 0) {
+        const first = data[0];
+        setShowResults(false);
+        setResultDistances(distances);
+        setLastNearbyQuery(null);
+        setNearMeMode(false);
+        setLastPlace(first);
+        setCenter({ lat: first.lat, lng: first.lng });
+        setError(null);
+        selectMutation.mutate({
+          place: first,
+          range: radiusKm,
+          version: ++requestVersion.current,
+        });
+        return;
+      }
       setShowResults(data.length > 0);
       setResultDistances(distances);
       if (wasNearby) {
@@ -1074,6 +1093,7 @@ function Index() {
         version: ++searchVersion.current,
         range: rangeKm,
         forceNearMe: false,
+        autoSelectFirst: true,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2546,12 +2566,6 @@ function Index() {
 
           <div className="pointer-events-auto mt-2 flex flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:shrink-0 [&>button]:whitespace-nowrap [&>button]:px-2 [&>button]:text-[11px] sm:gap-1.5 sm:[&>button]:px-3 sm:[&>button]:text-xs">
             <FavoritesSheet onOpenPlace={selectById} version={favVersion} />
-            <SavedTourPlansSheet
-              plans={savedTourPlans}
-              onLoadPlan={handleLoadSavedTourPlan}
-              onStartPlan={handleStartSavedTourPlan}
-              onDeletePlan={handleDeleteSavedTourPlan}
-            />
             <button
               type="button"
               onClick={() => {
@@ -2739,6 +2753,12 @@ function Index() {
                 Show nearby around your location ({rangeKm} km)
               </Button>
               {routePanel}
+              <SavedTourPlansSheet
+                plans={savedTourPlans}
+                onLoadPlan={handleLoadSavedTourPlan}
+                onStartPlan={handleStartSavedTourPlan}
+                onDeletePlan={handleDeleteSavedTourPlan}
+              />
                     </div>
           ) : tourPanelOpen ? (
             tourPlannerPanel
