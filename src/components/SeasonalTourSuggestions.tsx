@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import {
   BedDouble,
   Calendar,
-  Check,
   CircleParking,
   CloudRain,
   Compass,
@@ -10,7 +9,9 @@ import {
   GraduationCap,
   Heart,
   IndianRupee,
+  Loader2,
   MapPin,
+  Route as RouteIcon,
   Snowflake,
   Sparkles,
   Sun,
@@ -32,7 +33,8 @@ import {
 
 type Props = {
   onExploreOnMap: (tour: SeasonalTourPlan) => void;
-  onPlanTour: (tour: SeasonalTourPlan) => void;
+  onBuildTourPlan: (tour: SeasonalTourPlan) => void;
+  buildingTourId?: string | null;
 };
 
 const SEASON_ICONS: Record<TravelSeason, typeof Snowflake> = {
@@ -53,7 +55,11 @@ function formatINR(amount: number) {
   return `₹${Math.round(amount).toLocaleString("en-IN")}`;
 }
 
-export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
+export function SeasonalTourSuggestions({
+  onExploreOnMap,
+  onBuildTourPlan,
+  buildingTourId = null,
+}: Props) {
   const [season, setSeason] = useState<TravelSeason>(() => detectCurrentSeason());
   const [group, setGroup] = useState<TourGroupType | "all">("all");
   const [selectedTour, setSelectedTour] = useState<SeasonalTourPlan | null>(null);
@@ -184,7 +190,7 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
         })}
       </div>
 
-      {/* Step 3: Selected Tour Inline Drawer (Itinerary + INR Estimator + Build/Map Actions) */}
+      {/* Step 3: Selected Tour Inline Preview (Stops + Itinerary + INR Estimator + 1-Click Build Tour Plan) */}
       {selectedTour ? (
         <div className="mt-3 rounded-xl border border-primary/30 bg-background p-3.5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
@@ -195,7 +201,7 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
                 </Badge>
                 <span className="text-[11px] text-muted-foreground">
                   {selectedTour.days}D/{selectedTour.nights}N · {selectedTour.region} ·{" "}
-                  {selectedTour.windowLabel}
+                  {selectedTour.stops.length} stops
                 </span>
               </div>
               <h4 className="mt-1 text-sm font-semibold text-foreground">{selectedTour.title}</h4>
@@ -208,6 +214,27 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
             >
               <X className="size-4" />
             </button>
+          </div>
+
+          {/* All Stops Included in Route */}
+          <div className="mt-2.5 rounded-lg border border-border/70 bg-secondary/30 p-2.5">
+            <p className="flex items-center gap-1 text-[11px] font-semibold text-foreground">
+              <RouteIcon className="size-3.5 text-primary" />
+              All {selectedTour.stops.length} places routed on map:
+            </p>
+            <ol className="mt-1.5 flex flex-wrap gap-1.5">
+              {selectedTour.stops.map((stop, idx) => (
+                <li
+                  key={stop.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-foreground"
+                >
+                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+                    {idx + 1}
+                  </span>
+                  <span>{stop.name}</span>
+                </li>
+              ))}
+            </ol>
           </div>
 
           {/* Day-by-Day Summary */}
@@ -305,26 +332,34 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
             </div>
           </div>
 
-          {/* Step 4 & 5: Direct Handoff to Namma Spot Map & Plan My Tour */}
+          {/* 1-Click Build Tour Plan on Map for Review */}
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
               className="gap-1.5"
-              onClick={() => onPlanTour(selectedTour)}
+              disabled={Boolean(buildingTourId)}
+              onClick={() => onBuildTourPlan(selectedTour)}
             >
-              <Compass className="size-3.5" />
-              Build Tour Plan
+              {buildingTourId === selectedTour.id ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Compass className="size-3.5" />
+              )}
+              {buildingTourId === selectedTour.id
+                ? "Building plan on map…"
+                : "Build Tour Plan"}
             </Button>
             <Button
               type="button"
               size="sm"
               variant="outline"
               className="gap-1.5"
+              disabled={Boolean(buildingTourId)}
               onClick={() => onExploreOnMap(selectedTour)}
             >
               <MapPin className="size-3.5" />
-              Explore on Map
+              Search Destination
             </Button>
           </div>
         </div>
@@ -335,6 +370,7 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
         {filteredTours.map((tour) => {
           const groupMeta = TOUR_GROUP_OPTIONS.find((g) => g.id === tour.category);
           const isSelected = selectedTour?.id === tour.id;
+          const isBuilding = buildingTourId === tour.id;
           return (
             <div
               key={tour.id}
@@ -352,7 +388,7 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
                   </span>
                   <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                     <Calendar className="size-3" />
-                    {tour.days}D/{tour.nights}N · {tour.windowLabel}
+                    {tour.days}D/{tour.nights}N · {tour.stops.length} places
                   </span>
                 </div>
 
@@ -363,14 +399,11 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
                   {tour.region} · {tour.groupFit}
                 </p>
 
-                <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-                  {tour.highlights.slice(0, 2).map((h) => (
-                    <li key={h} className="flex items-start gap-1.5">
-                      <Check className="mt-0.5 size-3 shrink-0 text-primary" />
-                      <span>{h}</span>
-                    </li>
-                  ))}
-                </ul>
+                {/* Included stops preview */}
+                <p className="mt-2 line-clamp-2 text-[11px] text-muted-foreground">
+                  <span className="font-medium text-foreground">Places:</span>{" "}
+                  {tour.stops.map((s) => s.name).join(" → ")}
+                </p>
 
                 <div className="mt-2 flex flex-wrap gap-1">
                   {tour.evReady ? (
@@ -406,16 +439,21 @@ export function SeasonalTourSuggestions({ onExploreOnMap, onPlanTour }: Props) {
                     className="h-7 px-2.5 text-[11px]"
                     onClick={() => openTourDetail(tour)}
                   >
-                    Itinerary
+                    Details
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     className="h-7 gap-1 px-2.5 text-[11px]"
-                    onClick={() => onPlanTour(tour)}
+                    disabled={Boolean(buildingTourId)}
+                    onClick={() => onBuildTourPlan(tour)}
                   >
-                    <Compass className="size-3" />
-                    Plan
+                    {isBuilding ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <Compass className="size-3" />
+                    )}
+                    {isBuilding ? "Building…" : "Build Tour Plan"}
                   </Button>
                 </div>
               </div>
