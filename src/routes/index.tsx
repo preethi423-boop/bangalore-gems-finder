@@ -43,19 +43,15 @@ import {
   Play,
   Compass,
   SlidersHorizontal,
-  Bookmark,
   BookmarkCheck,
-  Trash2,
-  Sparkles,
 } from "lucide-react";
 import { MapView, type MapMarker } from "@/components/MapView";
 import { SharePlaceCard } from "@/components/SharePlaceCard";
 import { PlacePhotos } from "@/components/PlacePhotos";
 import { AccountMenu } from "@/components/AccountMenu";
 import { FavoritesSheet } from "@/components/FavoritesSheet";
+import { SavedTourPlansSheet } from "@/components/SavedTourPlansSheet";
 import { PromoStrip } from "@/components/PromoStrip";
-import { SeasonalTourSuggestions } from "@/components/SeasonalTourSuggestions";
-import type { SeasonalTourPlan } from "@/lib/seasonal-tours";
 import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,6 +101,10 @@ import {
   type PlaceDetails,
   type NearbyGroup,
 } from "@/lib/places.functions";
+import {
+  consumeSeasonalTourAction,
+  type SeasonalTourPlan,
+} from "@/lib/seasonal-tours";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -998,6 +998,87 @@ function Index() {
     setSheet("half");
   }, []);
 
+  const buildSeasonalTourMutation = useMutation({
+    mutationFn: async (tour: SeasonalTourPlan) => {
+      explorationSignal();
+      const key = userKey || (await getDefaultMapsKey().catch(() => ""));
+      if (!key) throw new Error("no-key");
+      const version = requestVersion.current;
+      const origin = await getMyLocation();
+      const dest = tour.stops[tour.stops.length - 1];
+      const plan = await computeCustomTourRouteWithKey(key, origin, dest, tour.stops, {
+        routeMode: "origin_to_destination",
+        includeEV: tour.evReady,
+        evIntervalKm: 150,
+        optimizeOrder: false,
+      });
+      explorationSignal();
+      return { tour, dest, plan, version };
+    },
+    onSuccess: ({ tour, dest, plan, version }) => {
+      if (version !== requestVersion.current) return;
+      setDetails({
+        ...dest,
+        reviews: [],
+        photos: [],
+        parkingStatus: tour.parkingVerified ? "likely" : "unknown",
+        parkingTypes: [],
+        hours: [],
+      });
+      setCenter({ lat: dest.lat, lng: dest.lng });
+      setRoute(plan);
+      setTourPlan(plan);
+      setSelectedTourHotels([]);
+      setTourIncludeEV(tour.evReady);
+      setTourAtDestination(false);
+      setTourCategories(tour.recommendedTourCategories);
+      setRouteStops([
+        ...plan.tourStops.map((stop) =>
+          stop.kind === "ev"
+            ? `EV charge (${stop.checkpointKm} km): ${stop.place.name}`
+            : `Seasonal stop #${stop.rank}: ${stop.place.name}`,
+        ),
+        `Destination: ${dest.name}`,
+      ]);
+      setRouteWaypoints(
+        plan.tourStops.map((stop) => ({ lat: stop.place.lat, lng: stop.place.lng })),
+      );
+      setPlanRouteOn(false);
+      setTourPanelOpen(true);
+      setError(null);
+      setSheet("half");
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg === "no-key") {
+        setError("Set a Google Maps API key to build this seasonal tour on the map.");
+      } else {
+        setError("Could not build the seasonal tour route right now. Please try again.");
+      }
+    },
+  });
+
+  useEffect(() => {
+    const action = consumeSeasonalTourAction();
+    if (!action) return;
+    if (session && !canSearch) {
+      requireSearchAccess();
+      return;
+    }
+    if (action.mode === "build") {
+      buildSeasonalTourMutation.mutate(action.tour);
+    } else {
+      setQuery(action.tour.destinationQuery);
+      searchMutation.mutate({
+        q: action.tour.destinationQuery,
+        version: ++searchVersion.current,
+        range: rangeKm,
+        forceNearMe: false,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const planTourMutation = useMutation({
     mutationFn: async ({
       dest,
@@ -1613,73 +1694,6 @@ function Index() {
       .map((key) => TOUR_CATEGORY_OPTIONS.find((o) => o.key === key)?.label ?? key)
       .join(", ");
 
-  const savedTourPlansCard =
-    savedTourPlans.length > 0 ? (
-      <div className="mt-4 rounded-xl border border-border bg-card p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <Bookmark className="size-4 text-primary" />
-            Saved Tour Plans ({savedTourPlans.length})
-          </p>
-          <span className="text-[11px] text-muted-foreground">Pull anytime to start</span>
-        </div>
-        <ul className="mt-2.5 space-y-2">
-          {savedTourPlans.map((item) => (
-            <li
-              key={`saved-plan-${item.id}`}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background p-2.5"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <p className="truncate text-xs font-semibold text-foreground">{item.name}</p>
-                  <Badge
-                    variant={item.kind === "custom" ? "default" : "secondary"}
-                    className="text-[10px]"
-                  >
-                    {item.kind === "custom" ? "Custom" : "Auto"}
-                  </Badge>
-                </div>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {item.plan.distanceText} · {item.plan.durationText} · {item.plan.tourStops.length}{" "}
-                  {item.plan.tourStops.length === 1 ? "stop" : "stops"}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 px-2 text-xs"
-                  onClick={() => handleLoadSavedTourPlan(item)}
-                >
-                  Load
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="default"
-                  className="h-7 gap-1 px-2 text-xs"
-                  onClick={() => handleStartSavedTourPlan(item)}
-                >
-                  <Play className="size-3" />
-                  Start
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-1.5 text-muted-foreground hover:text-destructive"
-                  aria-label={`Delete ${item.name}`}
-                  onClick={() => handleDeleteSavedTourPlan(item.id)}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-    ) : null;
 
   const tourPlannerPanel = details ? (
     <div className="space-y-4">
@@ -2276,102 +2290,9 @@ function Index() {
           </p>
         </div>
       ) : null}
-      {savedTourPlansCard}
     </div>
   ) : null;
 
-
-  const buildSeasonalTourMutation = useMutation({
-    mutationFn: async (tour: SeasonalTourPlan) => {
-      explorationSignal();
-      const key = userKey || (await getDefaultMapsKey().catch(() => ""));
-      if (!key) throw new Error("no-key");
-      if (!tour.stops.length) throw new Error("no-stops");
-      const version = ++requestVersion.current;
-      const origin = await getMyLocation();
-      const destination = tour.stops[tour.stops.length - 1];
-      const selectedPlaces = tour.stops.length > 1 ? tour.stops.slice(0, -1) : tour.stops;
-      const plan = await computeCustomTourRouteWithKey(key, origin, destination, selectedPlaces, {
-        routeMode: "origin_to_destination",
-        includeEV: tour.evReady,
-        evIntervalKm: 150,
-        optimizeOrder: true,
-      });
-      explorationSignal();
-      return { tour, destination, plan, version };
-    },
-    onSuccess: ({ tour, destination, plan, version }) => {
-      if (version !== requestVersion.current) return;
-      setDetails({
-        ...destination,
-        name: `${tour.title} — ${destination.name}`,
-        reviews: [],
-        photos: [],
-        parkingStatus: tour.parkingVerified ? "available" : "unknown",
-        parkingTypes: tour.parkingVerified ? ["Verified tour parking"] : [],
-        hours: [],
-      });
-      setCenter({ lat: destination.lat, lng: destination.lng });
-      setRoute(plan);
-      setTourPlan({ ...plan, categories: tour.recommendedTourCategories, isCustom: true });
-      setSelectedTourHotels([]);
-      setTourIncludeEV(tour.evReady);
-      setTourAtDestination(false);
-      setTourCategories(tour.recommendedTourCategories);
-      setRouteStops([
-        ...plan.tourStops.map((stop) =>
-          stop.kind === "ev"
-            ? `EV charge (${stop.checkpointKm} km): ${stop.place.name}`
-            : `Tour stop #${stop.rank}: ${stop.place.name}`,
-        ),
-        `Destination: ${destination.name}`,
-      ]);
-      setRouteWaypoints(
-        plan.tourStops.map((stop) => ({ lat: stop.place.lat, lng: stop.place.lng })),
-      );
-      setPlanRouteOn(false);
-      setTourPanelOpen(true);
-      setError(null);
-      setFullMap(false);
-      setSheet("half");
-    },
-    onError: routeError,
-  });
-
-  const handleExploreSeasonalTour = (tour: SeasonalTourPlan) => {
-    if (session && !canSearch) {
-      requireSearchAccess();
-      return;
-    }
-    suppressSuggestionsRef.current = true;
-    closeSuggestions();
-    setQuery(tour.destinationQuery);
-    runSearch(tour.destinationQuery, rangeKm, false);
-  };
-
-  const handleBuildSeasonalTour = (tour: SeasonalTourPlan) => {
-    if (session && !canSearch) {
-      requireSearchAccess();
-      return;
-    }
-    suppressSuggestionsRef.current = true;
-    closeSuggestions();
-    closeSearchResults();
-    buildSeasonalTourMutation.mutate(tour);
-  };
-
-  const openSeasonalTours = () => {
-    if (details || route) {
-      clearSelection();
-    }
-    setFullMap(false);
-    setSheet("full");
-    requestAnimationFrame(() => {
-      document
-        .getElementById("seasonal-tours-section")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  };
 
   return (
     <main className="relative flex h-screen w-full flex-col overflow-hidden bg-background">
@@ -2625,6 +2546,12 @@ function Index() {
 
           <div className="pointer-events-auto mt-2 flex flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:shrink-0 [&>button]:whitespace-nowrap [&>button]:px-2 [&>button]:text-[11px] sm:gap-1.5 sm:[&>button]:px-3 sm:[&>button]:text-xs">
             <FavoritesSheet onOpenPlace={selectById} version={favVersion} />
+            <SavedTourPlansSheet
+              plans={savedTourPlans}
+              onLoadPlan={handleLoadSavedTourPlan}
+              onStartPlan={handleStartSavedTourPlan}
+              onDeletePlan={handleDeleteSavedTourPlan}
+            />
             <button
               type="button"
               onClick={() => {
@@ -2646,13 +2573,6 @@ function Index() {
               }`}
             >
               <LocateFixed className="size-3 sm:size-3.5" /> Near me
-            </button>
-            <button
-              type="button"
-              onClick={openSeasonalTours}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary backdrop-blur transition hover:bg-primary hover:text-primary-foreground sm:px-3 sm:text-xs"
-            >
-              <Sparkles className="size-3 sm:size-3.5" /> Seasonal tours
             </button>
             <div
               role="group"
@@ -2819,17 +2739,7 @@ function Index() {
                 Show nearby around your location ({rangeKm} km)
               </Button>
               {routePanel}
-              {savedTourPlansCard}
-              <SeasonalTourSuggestions
-                onExploreOnMap={handleExploreSeasonalTour}
-                onBuildTourPlan={handleBuildSeasonalTour}
-                buildingTourId={
-                  buildSeasonalTourMutation.isPending
-                    ? (buildSeasonalTourMutation.variables?.id ?? null)
-                    : null
-                }
-              />
-            </div>
+                    </div>
           ) : tourPanelOpen ? (
             tourPlannerPanel
           ) : (
