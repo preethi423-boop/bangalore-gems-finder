@@ -3,6 +3,19 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureGlobalNativeAuthListener } from "@/lib/native-auth";
 
+export const AUTO_LOGIN_ENABLED_KEY = "namma_spot_auto_login_enabled";
+export const LAST_LOGIN_EMAIL_KEY = "namma_spot_last_login_email";
+
+export function clearReturningUserAutoLogin() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(AUTO_LOGIN_ENABLED_KEY);
+    window.sessionStorage.removeItem("namma_spot_auto_oauth_attempted");
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
