@@ -21,7 +21,7 @@ const NATIVE_CALLBACK_URL = 'nammaspot://auth-callback';
 const AUTO_OAUTH_ATTEMPTED_KEY = 'namma_spot_auto_oauth_attempted';
 
 type AuthSearch = {
-  returnTo?: '/' | '/subscription' | '/admin';
+  returnTo?: '/' | '/subscription' | '/account' | '/admin';
   place?: string;
 };
 
