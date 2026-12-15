@@ -1457,20 +1457,13 @@ function Index() {
   );
 
   // Open a shared link like /?place=<id> straight into that place's details.
-  // Otherwise keep the home screen visible and silently center the map on current location.
   const openedShared = useRef(false);
   useEffect(() => {
     if (openedShared.current || authLoading || searchAccessLoading) return;
     openedShared.current = true;
     const id = new URLSearchParams(window.location.search).get("place");
-    if (id) {
-      selectById(id);
-      return;
-    }
-    if (hasCustomTourHandoffRef.current) return;
-    void getMyLocation()
-      .then((loc) => setCenter(loc))
-      .catch(() => {});
+    if (!id) return;
+    selectById(id);
   }, [authLoading, searchAccessLoading, selectById]);
 
   const changeRange = (km: number) => {
