@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
+import { encodePushPopupTitle, parsePushPopupTitle } from "./push-notification";
 
 export const NOTIFICATION_CATEGORIES = [
   "version_update",
@@ -37,6 +38,7 @@ export interface AdminNotificationRow {
   created_at: string;
   updated_at: string;
   readCount: number;
+  isPushPopup?: boolean;
 }
 
 export interface UserNotificationItem {
@@ -52,6 +54,7 @@ export interface UserNotificationItem {
   created_at: string;
   isRead: boolean;
   isDismissed: boolean;
+  isPushPopup?: boolean;
 }
 
 function toErrorMessage(err: unknown, fallback: string): string {
@@ -200,10 +203,15 @@ export const adminListNotifications = createServerFn({ method: "POST" })
       }
     }
 
-    return (rows ?? []).map((row: any) => ({
-      ...row,
-      readCount: readCounts.get(row.id) ?? 0,
-    })) as AdminNotificationRow[];
+    return (rows ?? []).map((row: any) => {
+      const parsed = parsePushPopupTitle(row.title);
+      return {
+        ...row,
+        title: parsed.title,
+        isPushPopup: parsed.isPushPopup,
+        readCount: readCounts.get(row.id) ?? 0,
+      };
+    }) as AdminNotificationRow[];
   });
 
 export const adminCreateNotification = createServerFn({ method: "POST" })
@@ -220,6 +228,7 @@ export const adminCreateNotification = createServerFn({ method: "POST" })
         actionUrl: z.string().trim().max(500).nullable().optional(),
         actionLabel: z.string().trim().max(60).nullable().optional(),
         expiresAt: z.string().trim().nullable().optional(),
+        isPushPopup: z.boolean().optional().default(false),
       })
       .superRefine((val, ctx) => {
         if (val.targetType === "specific" && !val.targetUserId) {
@@ -281,7 +290,7 @@ export const adminCreateNotification = createServerFn({ method: "POST" })
     const { data: inserted, error } = await db
       .from("user_notifications")
       .insert({
-        title: data.title,
+        title: encodePushPopupTitle(data.title, Boolean(data.isPushPopup)),
         message: data.message,
         category: data.category,
         target_type: data.targetType,
@@ -301,7 +310,13 @@ export const adminCreateNotification = createServerFn({ method: "POST" })
     if (error) {
       throw new Error(toErrorMessage(error, "Could not save notification."));
     }
-    return { ...(inserted as any), readCount: 0 } as AdminNotificationRow;
+    const parsedInserted = parsePushPopupTitle((inserted as any).title);
+    return {
+      ...(inserted as any),
+      title: parsedInserted.title,
+      isPushPopup: parsedInserted.isPushPopup,
+      readCount: 0,
+    } as AdminNotificationRow;
   });
 
 export const adminToggleNotification = createServerFn({ method: "POST" })
@@ -389,9 +404,10 @@ export const getMyNotifications = createServerFn({ method: "POST" })
       .filter((row: any) => !row.expires_at || row.expires_at > nowIso)
       .map((row: any) => {
         const receipt = readMap.get(row.id);
+        const parsed = parsePushPopupTitle(row.title);
         return {
           id: row.id,
-          title: row.title,
+          title: parsed.title,
           message: row.message,
           category: row.category,
           target_type: row.target_type,
@@ -402,6 +418,7 @@ export const getMyNotifications = createServerFn({ method: "POST" })
           created_at: row.created_at,
           isRead: Boolean(receipt?.read_at),
           isDismissed: Boolean(receipt?.dismissed_at),
+          isPushPopup: parsed.isPushPopup,
         } as UserNotificationItem;
       });
   });
@@ -469,3 +486,47 @@ export const markAllNotificationsRead = createServerFn({ method: "POST" })
     }
     return { ok: true };
   });
+
+export const getPublicPushNotifications = createServerFn({ method: "GET" }).handler(
+  async (): Promise<UserNotificationItem[]> => {
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const db = supabaseAdmin as any;
+      const nowIso = new Date().toISOString();
+      const { data: rows, error } = await db
+        .from("user_notifications")
+        .select(
+          "id,title,message,category,target_type,app_version,action_url,action_label,expires_at,created_at",
+        )
+        .eq("is_active", true)
+        .eq("target_type", "all")
+        .order("created_at", { ascending: false })
+        .limit(25);
+      if (error || !Array.isArray(rows)) return [];
+
+      return rows
+        .filter((row: any) => !row.expires_at || row.expires_at > nowIso)
+        .map((row: any) => {
+          const parsed = parsePushPopupTitle(row.title);
+          return {
+            id: row.id,
+            title: parsed.title,
+            message: row.message,
+            category: row.category,
+            target_type: row.target_type,
+            app_version: row.app_version ?? null,
+            action_url: row.action_url ?? null,
+            action_label: row.action_label ?? null,
+            expires_at: row.expires_at ?? null,
+            created_at: row.created_at,
+            isRead: false,
+            isDismissed: false,
+            isPushPopup: parsed.isPushPopup,
+          } as UserNotificationItem;
+        })
+        .filter((item) => item.isPushPopup);
+    } catch {
+      return [];
+    }
+  },
+);
