@@ -306,3 +306,46 @@ export const validatePromoCode = createServerFn({ method: "POST" })
       yearly: computePrice(settings?.yearly_price, "yearly"),
     };
   });
+
+export type FeaturedPromoSummary = {
+  code: string;
+  discountType: "percent" | "flat";
+  discountValue: number;
+  applicableTier: "monthly" | "yearly" | "both";
+  description: string | null;
+};
+
+export const getFeaturedPromoCode = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { data, error } = await db
+      .from("promo_codes")
+      .select("code, discount_type, discount_value, applicable_tier, valid_until, max_uses, used_count, active, description, created_at")
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (error || !data?.length) return null;
+
+    const now = Date.now();
+    const valid = (data as Array<any>).find((promo) => {
+      if (promo.valid_until && Date.parse(promo.valid_until) <= now) return false;
+      if (promo.max_uses != null && promo.used_count >= promo.max_uses) return false;
+      return true;
+    });
+    if (!valid) return null;
+
+    return {
+      code: String(valid.code),
+      discountType: valid.discount_type === "flat" ? "flat" : "percent",
+      discountValue: Number(valid.discount_value),
+      applicableTier:
+        valid.applicable_tier === "monthly" || valid.applicable_tier === "yearly"
+          ? valid.applicable_tier
+          : "both",
+      description: valid.description ? String(valid.description) : null,
+    } satisfies FeaturedPromoSummary;
+  } catch {
+    return null;
+  }
+});
