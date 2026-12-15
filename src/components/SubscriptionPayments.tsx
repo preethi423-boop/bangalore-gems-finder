@@ -512,19 +512,17 @@ export function SubscriptionPayments({
         </div>
       ) : null}
 
-      {/* Primary Bottom Continue to Pay CTA + Razorpay Trust Strip */}
+      {/* Primary Bottom Continue to Explore CTA (returns to Map) + Razorpay Trust Strip */}
       <div className="space-y-3 pt-2">
-        <button
-          type="button"
-          disabled={isBusy || isUnavailable || (selectedTier === "monthly" ? !monthly : !yearly)}
-          onClick={() => handlePurchase(selectedTier)}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#B84306] via-[#C84E0A] to-[#8C2B03] px-5 py-3.5 text-base font-bold text-white shadow-[0_6px_16px_rgba(168,58,8,0.28)] transition hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55"
+        <Link
+          to="/"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#B84306] via-[#C84E0A] to-[#8C2B03] px-5 py-3.5 text-base font-bold text-white shadow-[0_6px_16px_rgba(168,58,8,0.28)] transition hover:brightness-105 active:scale-[0.99]"
         >
-          <span>{isBusy ? "Processing..." : "Continue to Pay"}</span>
+          <span>Continue to Explore</span>
           <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[#E06A1B]/80 text-white">
             <ChevronRight className="size-4" strokeWidth={2.5} />
           </span>
-        </button>
+        </Link>
 
         <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-[#4A3F35]">
           <Lock className="size-3.5 text-[#1C140D]" />
