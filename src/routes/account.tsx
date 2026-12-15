@@ -23,8 +23,10 @@ import { formatTrialCountdown } from "@/lib/subscription";
 import {
   cancelSubscription,
   checkPayment,
+  closePendingPayment,
   getActiveSubscription,
 } from "@/lib/payments.functions";
+import { canClosePendingPayment } from "@/lib/payment-rules";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -55,10 +57,12 @@ function AccountPage() {
   const fetchActiveSub = useServerFn(getActiveSubscription);
   const cancelSubFn = useServerFn(cancelSubscription);
   const verifyPaymentFn = useServerFn(checkPayment);
+  const closePaymentFn = useServerFn(closePendingPayment);
 
   const [now, setNow] = useState(() => Date.now());
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null);
 
   const signOut = async () => {
     clearReturningUserAutoLogin();
@@ -139,6 +143,25 @@ function AccountPage() {
     onError: (err) => setErrorMessage(err.message),
   });
 
+  const closeOrder = useMutation({
+    mutationFn: (id: string) => closePaymentFn({ data: { id } }),
+    onSuccess: async (result) => {
+      setConfirmCloseId(null);
+      await client.invalidateQueries({ queryKey: ["payment-orders"] });
+      await client.invalidateQueries({ queryKey: ["subscription-access"] });
+      setErrorMessage("");
+      if (result.paid) {
+        setStatusMessage("Transaction verified! Your Premium access is now active.");
+      } else {
+        setStatusMessage("Pending payment has been closed.");
+      }
+    },
+    onError: (err) => {
+      setConfirmCloseId(null);
+      setErrorMessage(err.message);
+    },
+  });
+
   const latestPaidOrder = transactions.data?.find((order) => order.status === "paid") ?? null;
   const latestTransaction = transactions.data?.[0] ?? null;
   const subscribedOn = latestPaidOrder?.paid_at ?? latestPaidOrder?.created_at ?? null;
@@ -166,6 +189,14 @@ function AccountPage() {
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
           <Clock className="size-3.5" />
           Pending confirmation
+        </span>
+      );
+    }
+    if (status === "closed") {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
+          <XCircle className="size-3.5" />
+          Closed
         </span>
       );
     }
@@ -452,17 +483,59 @@ function AccountPage() {
                       </div>
 
                       {order.status === "pending" ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={verifyOrder.isPending}
-                          onClick={() => {
-                            setErrorMessage("");
-                            verifyOrder.mutate(order.id);
-                          }}
-                        >
-                          <RefreshCw className="size-3.5" /> Check payment
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={verifyOrder.isPending || closeOrder.isPending}
+                            onClick={() => {
+                              setErrorMessage("");
+                              setConfirmCloseId(null);
+                              verifyOrder.mutate(order.id);
+                            }}
+                          >
+                            <RefreshCw className="size-3.5" /> Check payment
+                          </Button>
+                          {canClosePendingPayment(order, now) ? (
+                            confirmCloseId === order.id ? (
+                              <>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  disabled={closeOrder.isPending || verifyOrder.isPending}
+                                  onClick={() => {
+                                    setErrorMessage("");
+                                    closeOrder.mutate(order.id);
+                                  }}
+                                >
+                                  <XCircle className="size-3.5" />{" "}
+                                  {closeOrder.isPending ? "Closing..." : "Confirm close"}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={closeOrder.isPending}
+                                  onClick={() => setConfirmCloseId(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                disabled={closeOrder.isPending || verifyOrder.isPending}
+                                onClick={() => {
+                                  setErrorMessage("");
+                                  setConfirmCloseId(order.id);
+                                }}
+                              >
+                                <XCircle className="size-3.5" /> Close payment
+                              </Button>
+                            )
+                          ) : null}
+                        </div>
                       ) : null}
                     </li>
                   ))}
