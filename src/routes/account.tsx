@@ -16,9 +16,10 @@ import {
   UserRound,
   XCircle,
 } from "lucide-react";
-import { useAuth } from "@/hooks/useAuth";
+import { clearReturningUserAutoLogin, useAuth } from "@/hooks/useAuth";
 import { useSubscription } from "@/hooks/useSubscription";
 import { supabase } from "@/integrations/supabase/client";
+import { formatTrialCountdown } from "@/lib/subscription";
 import {
   cancelSubscription,
   checkPayment,
@@ -33,8 +34,7 @@ export const Route = createFileRoute("/account")({
       { title: "My account – Namma Spot" },
       {
         name: "description",
-        content:
-          "View your Namma Spot account status, subscription date, transaction history, and account controls.",
+        content: "View your Namma Spot account status, subscription date, transaction history, and account controls.",
       },
       { property: "og:title", content: "My account – Namma Spot" },
       {
@@ -47,19 +47,9 @@ export const Route = createFileRoute("/account")({
   component: AccountPage,
 });
 
-function formatRemainingTime(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
 function AccountPage() {
   const { user, isAdmin, loading } = useAuth();
-  const query = useSubscription(user?.id);
+  const query = useSubscription(user?.id, user?.created_at);
   const client = useQueryClient();
   const navigate = useNavigate();
   const fetchActiveSub = useServerFn(getActiveSubscription);
@@ -70,16 +60,8 @@ function AccountPage() {
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
-  const startTrial = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc("start_subscription_trial");
-      if (error) throw error;
-    },
-    onSuccess: () => client.invalidateQueries({ queryKey: ["subscription-access"] }),
-    onError: (err: Error) => setErrorMessage(err.message),
-  });
-
   const signOut = async () => {
+    clearReturningUserAutoLogin();
     await client.cancelQueries();
     client.clear();
     await supabase.auth.signOut();
@@ -88,20 +70,13 @@ function AccountPage() {
 
   const settings = query.data?.settings;
   const access = query.data?.access;
-  const freeMode = !settings?.paid_mode;
-  const hasPaidSubscription = Boolean(
-    access?.subscription_ends_at && Date.parse(access.subscription_ends_at) > now,
-  );
+  const hasPaidSubscription = Boolean(query.data?.isPaidUser);
   const bypassTrial = isAdmin || hasPaidSubscription;
-  const trialEndsAtMs =
-    !bypassTrial && access?.trial_ends_at ? Date.parse(access.trial_ends_at) || null : null;
+  const firstLoginAt = query.data?.firstLoginAt ?? null;
+  const trialEndsAtMs = !bypassTrial ? (query.data?.trialEndsAtMs ?? null) : null;
   const remainingTrialMs = trialEndsAtMs !== null ? Math.max(0, trialEndsAtMs - now) : 0;
-  const isFreeTrial = Boolean(
-    user && !bypassTrial && trialEndsAtMs !== null && remainingTrialMs > 0,
-  );
-  const isFreeTrialExpired = Boolean(
-    user && !bypassTrial && trialEndsAtMs !== null && remainingTrialMs <= 0,
-  );
+  const isFreeTrial = Boolean(user && !bypassTrial && trialEndsAtMs !== null && remainingTrialMs > 0);
+  const isFreeTrialExpired = Boolean(user && !bypassTrial && trialEndsAtMs !== null && remainingTrialMs <= 0);
 
   useEffect(() => {
     if (!user || bypassTrial || trialEndsAtMs === null) return;
@@ -309,7 +284,7 @@ function AccountPage() {
                   <p className="mt-0.5 font-medium text-foreground">
                     {hasPaidSubscription
                       ? formatDateTime(subscribedOn)
-                      : formatDateTime(access?.trial_started_at ?? user.created_at)}
+                      : formatDateTime(firstLoginAt ?? user.created_at)}
                   </p>
                 </div>
 
@@ -349,7 +324,7 @@ function AccountPage() {
                 ) : null}
               </div>
 
-              {/* Free Trial Status / Start Trial */}
+              {/* Free Trial Countdown (if free user) */}
               {!bypassTrial && trialEndsAtMs !== null ? (
                 <div className="rounded-xl border border-border bg-muted/40 p-3.5 text-sm space-y-1">
                   <div className="flex items-center gap-1.5 font-medium text-foreground">
@@ -357,7 +332,7 @@ function AccountPage() {
                     {isFreeTrial ? (
                       <span>
                         Free trial remaining:{" "}
-                        <span className="font-mono">{formatRemainingTime(remainingTrialMs)}</span>
+                        <span className="font-mono">{formatTrialCountdown(remainingTrialMs)}</span>
                       </span>
                     ) : (
                       <span>Free trial ended on {new Date(trialEndsAtMs).toLocaleString("en-IN")}</span>
@@ -369,24 +344,12 @@ function AccountPage() {
                       : "Subscribe to a Monthly or Yearly plan to unlock premium search."}
                   </p>
                 </div>
-              ) : !freeMode && !access && !isAdmin ? (
-                <div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={startTrial.isPending}
-                    onClick={() => startTrial.mutate()}
-                  >
-                    Start {settings?.trial_duration_days ?? 2}-day free trial
-                  </Button>
-                </div>
               ) : null}
 
               {/* Auto-renewal status or Upgrade button */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                 {activeSub.data &&
-                (activeSub.data.status === "active" ||
-                  activeSub.data.status === "authenticated") &&
+                (activeSub.data.status === "active" || activeSub.data.status === "authenticated") &&
                 !activeSub.data.endedAt ? (
                   <>
                     <div className="text-xs text-muted-foreground">
@@ -425,18 +388,12 @@ function AccountPage() {
             </section>
 
             {errorMessage ? (
-              <p
-                role="alert"
-                className="rounded-lg bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
-              >
+              <p role="alert" className="rounded-lg bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
                 {errorMessage}
               </p>
             ) : null}
             {statusMessage ? (
-              <p
-                role="status"
-                className="rounded-lg bg-primary/10 px-3.5 py-2.5 text-sm text-foreground"
-              >
+              <p role="status" className="rounded-lg bg-primary/10 px-3.5 py-2.5 text-sm text-foreground">
                 {statusMessage}
               </p>
             ) : null}
@@ -455,9 +412,7 @@ function AccountPage() {
                   disabled={transactions.isFetching}
                   onClick={() => transactions.refetch()}
                 >
-                  <RefreshCw
-                    className={`size-3.5 ${transactions.isFetching ? "animate-spin" : ""}`}
-                  />
+                  <RefreshCw className={`size-3.5 ${transactions.isFetching ? "animate-spin" : ""}`} />
                   Refresh
                 </Button>
               </div>
