@@ -19,9 +19,15 @@ export function AccountMenu({ signedIn, isAdmin, hasKey }: { signedIn: boolean; 
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem asChild>
-            <Link to={signedIn ? "/subscription" : "/auth"} search={signedIn ? undefined : { returnTo: "/" }}>
-              <LogIn className="size-4" />
+            <Link to={signedIn ? "/account" : "/auth"} search={signedIn ? undefined : { returnTo: "/" }}>
+              {signedIn ? <UserRound className="size-4" /> : <LogIn className="size-4" />}
               {signedIn ? "My account" : "Sign in"}
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/subscription">
+              <CreditCard className="size-4" />
+              Plans &amp; subscription
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
@@ -53,12 +59,6 @@ export function AccountMenu({ signedIn, isAdmin, hasKey }: { signedIn: boolean; 
               </DropdownMenuItem>
             </>
           ) : null}
-          <DropdownMenuItem asChild>
-            <Link to="/subscription">
-              <CreditCard className="size-4" />
-              Plans &amp; access
-            </Link>
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {signedIn && isAdmin ? (
