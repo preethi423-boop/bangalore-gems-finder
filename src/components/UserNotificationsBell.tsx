@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bell, CheckCheck, ExternalLink, Sparkles, X } from "lucide-react";
+import { Bell, BellRing, CheckCheck, ExternalLink, Sparkles, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   getMyNotifications,
@@ -9,6 +9,11 @@ import {
   markNotificationRead,
   type UserNotificationItem,
 } from "@/lib/notifications.functions";
+import {
+  loadClosedPushPopupIds,
+  markPushPopupClosedLocal,
+  parsePushPopupTitle,
+} from "@/lib/push-notification";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -30,7 +35,10 @@ function loadAnonReadIds(): Set<string> {
 function saveAnonReadIds(ids: Set<string>) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(ANON_READ_STORAGE_KEY, JSON.stringify(Array.from(ids).slice(-100)));
+    window.localStorage.setItem(
+      ANON_READ_STORAGE_KEY,
+      JSON.stringify(Array.from(ids).slice(-100)),
+    );
   } catch {
     // Ignore storage quota errors
   }
@@ -56,11 +64,15 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
   const [open, setOpen] = useState(false);
   const [anonReadIds, setAnonReadIds] = useState<Set<string>>(() => loadAnonReadIds());
   const [dismissedBannerIds, setDismissedBannerIds] = useState<Set<string>>(() => new Set());
+  const [closedPushPopupIds, setClosedPushPopupIds] = useState<Set<string>>(() =>
+    loadClosedPushPopupIds(),
+  );
 
   useEffect(() => {
     if (!signedIn) {
       setAnonReadIds(loadAnonReadIds());
     }
+    setClosedPushPopupIds(loadClosedPushPopupIds());
   }, [signedIn]);
 
   const query = useQuery({
@@ -116,9 +128,10 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
             .filter((row: any) => !row.expires_at || row.expires_at > nowIso)
             .map((row: any) => {
               const receipt = readMap.get(row.id);
+              const parsed = parsePushPopupTitle(row.title);
               return {
                 id: row.id,
-                title: row.title,
+                title: parsed.title,
                 message: row.message,
                 category: row.category,
                 target_type: row.target_type,
@@ -129,6 +142,7 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
                 created_at: row.created_at,
                 isRead: Boolean(receipt?.read_at),
                 isDismissed: Boolean(receipt?.dismissed_at),
+                isPushPopup: parsed.isPushPopup,
               };
             });
         } catch {
@@ -152,20 +166,24 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
         const readIds = loadAnonReadIds();
         return data
           .filter((row: any) => !row.expires_at || row.expires_at > nowIso)
-          .map((row: any) => ({
-            id: row.id,
-            title: row.title,
-            message: row.message,
-            category: row.category,
-            target_type: row.target_type,
-            app_version: row.app_version ?? null,
-            action_url: row.action_url ?? null,
-            action_label: row.action_label ?? null,
-            expires_at: row.expires_at ?? null,
-            created_at: row.created_at,
-            isRead: readIds.has(row.id),
-            isDismissed: readIds.has(row.id),
-          }));
+          .map((row: any) => {
+            const parsed = parsePushPopupTitle(row.title);
+            return {
+              id: row.id,
+              title: parsed.title,
+              message: row.message,
+              category: row.category,
+              target_type: row.target_type,
+              app_version: row.app_version ?? null,
+              action_url: row.action_url ?? null,
+              action_label: row.action_label ?? null,
+              expires_at: row.expires_at ?? null,
+              created_at: row.created_at,
+              isRead: readIds.has(row.id),
+              isDismissed: readIds.has(row.id),
+              isPushPopup: parsed.isPushPopup,
+            };
+          });
       } catch {
         return [];
       }
@@ -182,21 +200,42 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
     }));
   }, [query.data, signedIn, anonReadIds]);
 
+  // Active push notification pop-up not yet closed by this user
+  const activePushPopup = useMemo(
+    () =>
+      notifications.find(
+        (n) => n.isPushPopup && !n.isDismissed && !closedPushPopupIds.has(n.id),
+      ) ?? null,
+    [notifications, closedPushPopupIds],
+  );
+
+  // Notifications visible in the bell panel: regular notifications + push notifications once closed
+  const panelNotifications = useMemo(
+    () =>
+      notifications.filter(
+        (n) => !n.isPushPopup || n.isDismissed || closedPushPopupIds.has(n.id),
+      ),
+    [notifications, closedPushPopupIds],
+  );
+
   const unreadItems = useMemo(
-    () => notifications.filter((n) => !n.isRead),
-    [notifications],
+    () => panelNotifications.filter((n) => !n.isRead),
+    [panelNotifications],
   );
 
   const urgentVersionBanner = useMemo(
     () =>
-      notifications.find(
-        (n) =>
-          n.category === "version_update" &&
-          !n.isRead &&
-          !n.isDismissed &&
-          !dismissedBannerIds.has(n.id),
-      ) ?? null,
-    [notifications, dismissedBannerIds],
+      activePushPopup
+        ? null
+        : notifications.find(
+            (n) =>
+              n.category === "version_update" &&
+              !n.isPushPopup &&
+              !n.isRead &&
+              !n.isDismissed &&
+              !dismissedBannerIds.has(n.id),
+          ) ?? null,
+    [notifications, dismissedBannerIds, activePushPopup],
   );
 
   const markOneMutation = useMutation({
@@ -285,6 +324,11 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
     },
   });
 
+  const handleClosePushPopup = (id: string) => {
+    // Close the small popup window and move the message into the Notifications panel (kept unread until read)
+    setClosedPushPopupIds(markPushPopupClosedLocal(id));
+  };
+
   const unreadCount = unreadItems.length;
 
   return (
@@ -312,9 +356,9 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-80 p-0 sm:w-96">
-          <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
-            <div className="flex items-center gap-2">
-              <Bell className="size-4 text-primary" />
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="size-4 shrink-0 text-primary" />
               <span className="text-sm font-semibold">Notifications</span>
               {unreadCount > 0 ? (
                 <Badge variant="secondary" className="text-[10px]">
@@ -322,28 +366,41 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
                 </Badge>
               ) : null}
             </div>
-            {unreadCount > 0 ? (
+            <div className="flex items-center gap-1">
+              {unreadCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={markAllMutation.isPending}
+                  onClick={() => markAllMutation.mutate()}
+                >
+                  <CheckCheck className="mr-1 size-3.5" />
+                  Mark all read
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-7 px-2 text-xs"
-                disabled={markAllMutation.isPending}
-                onClick={() => markAllMutation.mutate()}
+                size="icon"
+                className="size-7 text-muted-foreground hover:text-foreground"
+                aria-label="Close notifications"
+                title="Close"
+                onClick={() => setOpen(false)}
               >
-                <CheckCheck className="mr-1 size-3.5" />
-                Mark all read
+                <X className="size-4" />
               </Button>
-            ) : null}
+            </div>
           </div>
 
           <div className="max-h-96 overflow-y-auto divide-y divide-border">
-            {notifications.length === 0 ? (
+            {panelNotifications.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">
                 No notifications right now.
               </div>
             ) : (
-              notifications.map((n) => (
+              panelNotifications.map((n) => (
                 <div
                   key={n.id}
                   className={`space-y-1.5 p-3.5 transition-colors ${
@@ -352,6 +409,12 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {n.isPushPopup ? (
+                        <Badge variant="secondary" className="gap-1 text-[10px]">
+                          <BellRing className="size-2.5" />
+                          Push
+                        </Badge>
+                      ) : null}
                       {n.category === "version_update" ? (
                         <Badge variant="default" className="gap-1 text-[10px]">
                           <Sparkles className="size-2.5" />
@@ -411,6 +474,78 @@ export function UserNotificationsBell({ signedIn }: { signedIn: boolean }) {
           </div>
         </PopoverContent>
       </Popover>
+
+      {/* Push Notification Small Pop-up Window (moves to Notifications panel on Close) */}
+      {activePushPopup ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="push-notification-popup-title"
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+        >
+          <div className="relative w-full max-w-sm rounded-2xl border border-primary/30 bg-card p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <BellRing className="size-4" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                    Push Notification
+                    {activePushPopup.app_version ? ` · ${activePushPopup.app_version}` : ""}
+                  </p>
+                  <h2
+                    id="push-notification-popup-title"
+                    className="text-base font-bold leading-snug text-foreground"
+                  >
+                    {activePushPopup.title}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close push notification"
+                title="Close"
+                onClick={() => handleClosePushPopup(activePushPopup.id)}
+                className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
+              {activePushPopup.message}
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+              {activePushPopup.action_url ? (
+                <Button asChild size="sm">
+                  <a
+                    href={activePushPopup.action_url}
+                    target={activePushPopup.action_url.startsWith("http") ? "_blank" : undefined}
+                    rel={
+                      activePushPopup.action_url.startsWith("http") ? "noreferrer" : undefined
+                    }
+                    onClick={() => handleClosePushPopup(activePushPopup.id)}
+                  >
+                    {activePushPopup.action_label || "Open"}
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleClosePushPopup(activePushPopup.id)}
+              >
+                <X className="size-3.5" />
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {urgentVersionBanner ? (
         <div

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Bell,
+  BellRing,
   CheckCheck,
   ExternalLink,
   Loader2,
@@ -28,6 +29,7 @@ import {
   type NotificationRecipientOption,
   type NotificationTargetType,
 } from "@/lib/notifications.functions";
+import { encodePushPopupTitle, parsePushPopupTitle } from "@/lib/push-notification";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -140,8 +142,9 @@ export function AdminNotificationsPanel() {
   const [actionUrl, setActionUrl] = useState("");
   const [actionLabel, setActionLabel] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
+  const [isPushPopup, setIsPushPopup] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<
-    "all" | "active" | "inactive" | "version_update"
+    "all" | "active" | "inactive" | "version_update" | "push_popup"
   >("all");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -171,10 +174,15 @@ export function AdminNotificationsPanel() {
             readCounts.set(r.notification_id, (readCounts.get(r.notification_id) ?? 0) + 1);
           }
         }
-        return (rows ?? []).map((row: any) => ({
-          ...row,
-          readCount: readCounts.get(row.id) ?? 0,
-        })) as AdminNotificationRow[];
+        return (rows ?? []).map((row: any) => {
+          const parsed = parsePushPopupTitle(row.title);
+          return {
+            ...row,
+            title: parsed.title,
+            isPushPopup: parsed.isPushPopup,
+            readCount: readCounts.get(row.id) ?? 0,
+          };
+        }) as AdminNotificationRow[];
       }
     },
   });
@@ -241,6 +249,7 @@ export function AdminNotificationsPanel() {
       if (historyFilter === "active") return n.is_active;
       if (historyFilter === "inactive") return !n.is_active;
       if (historyFilter === "version_update") return n.category === "version_update";
+      if (historyFilter === "push_popup") return Boolean(n.isPushPopup);
       return true;
     });
   }, [notifications, historyFilter]);
@@ -259,6 +268,7 @@ export function AdminNotificationsPanel() {
         actionUrl: actionUrl.trim() || null,
         actionLabel: actionLabel.trim() || null,
         expiresAt: expiresAt.trim() ? new Date(expiresAt).toISOString() : null,
+        isPushPopup,
       };
       try {
         return await createNotificationFn({ data: payload });
@@ -271,7 +281,7 @@ export function AdminNotificationsPanel() {
         const { data: inserted, error } = await db
           .from("user_notifications")
           .insert({
-            title: payload.title,
+            title: encodePushPopupTitle(payload.title, Boolean(payload.isPushPopup)),
             message: payload.message,
             category: payload.category,
             target_type: payload.targetType,
@@ -292,7 +302,13 @@ export function AdminNotificationsPanel() {
         if (error) {
           throw new Error(getErrorMessage(error, getErrorMessage(serverErr)));
         }
-        return { ...(inserted as any), readCount: 0 } as AdminNotificationRow;
+        const parsedInserted = parsePushPopupTitle((inserted as any).title);
+        return {
+          ...(inserted as any),
+          title: parsedInserted.title,
+          isPushPopup: parsedInserted.isPushPopup,
+          readCount: 0,
+        } as AdminNotificationRow;
       }
     },
     onSuccess: async () => {
@@ -302,6 +318,7 @@ export function AdminNotificationsPanel() {
       setActionUrl("");
       setActionLabel("");
       setExpiresAt("");
+      setIsPushPopup(false);
       if (targetType === "specific") {
         setTargetUserId("");
         setRecipientSearch("");
@@ -310,6 +327,7 @@ export function AdminNotificationsPanel() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }),
         queryClient.invalidateQueries({ queryKey: ["user-notifications"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-push-notifications"] }),
       ]);
     },
   });
@@ -335,6 +353,7 @@ export function AdminNotificationsPanel() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }),
         queryClient.invalidateQueries({ queryKey: ["user-notifications"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-push-notifications"] }),
       ]);
     },
   });
@@ -355,6 +374,7 @@ export function AdminNotificationsPanel() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }),
         queryClient.invalidateQueries({ queryKey: ["user-notifications"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-push-notifications"] }),
       ]);
     },
   });
@@ -628,6 +648,27 @@ export function AdminNotificationsPanel() {
           </div>
         </div>
 
+        <div className="flex items-start justify-between gap-4 rounded-xl border border-amber-300/60 bg-amber-50/70 p-3.5 dark:border-amber-500/30 dark:bg-amber-500/10">
+          <div className="space-y-0.5">
+            <Label
+              htmlFor="notif-push-popup"
+              className="flex items-center gap-1.5 text-sm font-semibold text-foreground cursor-pointer"
+            >
+              <BellRing className="size-4 text-amber-600" />
+              Push notification (pop-up on login screen)
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              Pushes a small pop-up window with a Close button on the login screen. After closing,
+              the message automatically moves to the user&apos;s Notifications panel.
+            </p>
+          </div>
+          <Switch
+            id="notif-push-popup"
+            checked={isPushPopup}
+            onCheckedChange={setIsPushPopup}
+          />
+        </div>
+
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="submit"
@@ -668,6 +709,7 @@ export function AdminNotificationsPanel() {
                 ["active", "Active"],
                 ["inactive", "Inactive"],
                 ["version_update", "Version updates"],
+              ["push_popup", "Push popups"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -710,6 +752,15 @@ export function AdminNotificationsPanel() {
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <CategoryBadge category={n.category} />
+                    {n.isPushPopup ? (
+                      <Badge
+                        variant="default"
+                        className="gap-1 bg-amber-600 text-[11px] text-white hover:bg-amber-600"
+                      >
+                        <BellRing className="size-3" />
+                        Push popup
+                      </Badge>
+                    ) : null}
                     {n.app_version ? (
                       <Badge variant="outline" className="text-[11px]">
                         {n.app_version}
