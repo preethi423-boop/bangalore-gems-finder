@@ -8,6 +8,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { LoginPushNotificationPopup } from '@/components/LoginPushNotificationPopup';
 import {
   LoginTermsCompliance,
   recordTermsAcceptance,
@@ -23,7 +24,7 @@ import {
 } from '@/lib/native-auth';
 
 type AuthSearch = {
-  returnTo?: '/' | '/subscription' | '/admin';
+  returnTo?: '/' | '/subscription' | '/account' | '/admin';
   place?: string;
 };
 
@@ -281,6 +282,7 @@ function AuthPage() {
           </p>
         </div>
       </div>
+      <LoginPushNotificationPopup />
     </div>
   );
 }

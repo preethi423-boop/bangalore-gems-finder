@@ -31,7 +31,7 @@ function DeleteAccountPage() {
       <div className="mx-auto max-w-xl">
         <nav className="flex flex-wrap items-center justify-between gap-3">
           <Button asChild variant="ghost" size="sm">
-            <Link to="/subscription">
+            <Link to="/account">
               <ArrowLeft className="size-4" /> My account
             </Link>
           </Button>
