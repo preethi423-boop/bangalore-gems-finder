@@ -11,7 +11,8 @@ export const Route = createFileRoute("/subscription")({
       { title: "Plans & subscription – Namma Spot" },
       {
         name: "description",
-        content: "Monthly and yearly Namma Spot subscription plans with automatic yearly savings and Razorpay checkout.",
+        content:
+          "Monthly and yearly Namma Spot subscription plans with automatic yearly savings and Razorpay checkout.",
       },
       { property: "og:title", content: "Plans & subscription – Namma Spot" },
       {
@@ -27,26 +28,41 @@ export const Route = createFileRoute("/subscription")({
 
 function SubscriptionPage() {
   const { user, loading } = useAuth();
-  const query = useSubscription(user?.id, user?.created_at);
+  const query = useSubscription(user?.id);
   const settings = query.data?.settings;
 
   return (
     <main className="min-h-screen bg-[#FFFBF5] px-4 py-6">
       <div className="mx-auto max-w-md">
         <nav className="mb-4 flex items-center justify-between gap-3">
-          <Button asChild variant="ghost" size="sm" className="text-[#3B2614] hover:bg-[#FCE8CC]/60">
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="text-[#3B2614] hover:bg-[#FCE8CC]/60"
+          >
             <Link to="/">
               <ArrowLeft className="size-4" /> Map
             </Link>
           </Button>
           {user ? (
-            <Button asChild variant="ghost" size="sm" className="text-[#3B2614] hover:bg-[#FCE8CC]/60">
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="text-[#3B2614] hover:bg-[#FCE8CC]/60"
+            >
               <Link to="/account">
                 <UserRound className="size-4" /> My account
               </Link>
             </Button>
           ) : (
-            <Button asChild variant="ghost" size="sm" className="text-[#3B2614] hover:bg-[#FCE8CC]/60">
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="text-[#3B2614] hover:bg-[#FCE8CC]/60"
+            >
               <Link to="/auth" search={{ returnTo: "/subscription" }}>
                 Sign in
               </Link>
