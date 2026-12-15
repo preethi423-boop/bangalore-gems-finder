@@ -114,6 +114,21 @@ export const checkPayment = createServerFn({ method: "POST" }).middleware([requi
     return confirmPayment(order);
   });
 
+export const closePendingPayment = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: order, error } = await context.supabase
+      .from("payment_orders")
+      .select("*")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!order) throw new Error("Payment not found for your account.");
+    const { closePendingPaymentOrder } = await import("./payments.server");
+    return closePendingPaymentOrder(order);
+  });
+
 export const paymentAvailability = createServerFn({ method: "GET" }).handler(async () => {
   const key = process.env['RAZORPAY_KEY_ID'];
   return { live: Boolean(process.env['RAZORPAY_KEY_SECRET'] && key?.startsWith("rzp_live_")) };

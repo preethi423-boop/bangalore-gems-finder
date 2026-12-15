@@ -16,3 +16,16 @@ export function isVerifiedPayment(order: z.infer<typeof razorpayOrderSchema>, pa
     && payment.order_id === order.id && payment.status === "captured" && payment.currency === "INR"
     && payment.amount === stored.amount_paise && payment.amount_refunded === 0;
 }
+
+export const PENDING_PAYMENT_CLOSE_AFTER_DAYS = 5;
+export const PENDING_PAYMENT_CLOSE_AFTER_MS = PENDING_PAYMENT_CLOSE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+
+export function canClosePendingPayment(
+  order: { status: string; created_at?: string | null },
+  nowMs: number = Date.now(),
+): boolean {
+  if (order.status !== "pending" || !order.created_at) return false;
+  const createdMs = Date.parse(order.created_at);
+  if (!Number.isFinite(createdMs)) return false;
+  return nowMs - createdMs >= PENDING_PAYMENT_CLOSE_AFTER_MS;
+}

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Database } from "@/integrations/supabase/types";
 import { razorpay, razorpayConfig } from "./razorpay.server";
-import { isVerifiedPayment, razorpayOrderSchema, razorpayPaymentSchema } from "./payment-rules";
+import { canClosePendingPayment, isVerifiedPayment, PENDING_PAYMENT_CLOSE_AFTER_DAYS, razorpayOrderSchema, razorpayPaymentSchema } from "./payment-rules";
 
 type Purchase = Database['public']['Tables']['payment_orders']['Row'];
 
@@ -102,6 +102,7 @@ export async function preparePayment(purchase: Purchase) {
 
 export async function confirmPayment(purchase: Purchase) {
   if (purchase.status === "paid") return { paid: true, expiresAt: purchase.access_until };
+  if (purchase.status !== "pending") return { paid: false, expiresAt: null };
   if (!razorpayConfig().live || purchase.mode !== "live") throw new Error("Test payments cannot unlock live access.");
   if (!purchase.razorpay_order_id) return { paid: false, expiresAt: null };
 
@@ -142,6 +143,67 @@ export async function confirmPayment(purchase: Purchase) {
   if (error) throw error;
   return { paid: data.status === "paid", expiresAt: data.access_until };
 }
+export async function closePendingPaymentOrder(purchase: Purchase) {
+  if (purchase.status === "paid") {
+    throw new Error("Paid transactions cannot be closed.");
+  }
+  if (purchase.status !== "pending") {
+    return { closed: true, paid: false, expiresAt: null, removed: false };
+  }
+  if (!canClosePendingPayment(purchase)) {
+    throw new Error(
+      `Pending payments can only be closed after ${PENDING_PAYMENT_CLOSE_AFTER_DAYS} days from the transaction date.`,
+    );
+  }
+
+  // Final check with Razorpay so a completed payment is never closed by mistake.
+  if (purchase.razorpay_order_id && razorpayConfig().live && purchase.mode === "live") {
+    try {
+      const verified = await confirmPayment(purchase);
+      if (verified.paid) {
+        return { closed: false, paid: true, expiresAt: verified.expiresAt, removed: false };
+      }
+    } catch {
+      // Ignore provider lookup errors when closing a stale unpaid transaction.
+    }
+
+    if (purchase.razorpay_order_id.startsWith("sub_")) {
+      try {
+        await cancelRazorpaySubscription(purchase.razorpay_order_id);
+      } catch {
+        // Subscription may already be expired, cancelled, or never authenticated.
+      }
+    }
+  }
+
+  const { error: updateError } = await supabaseAdmin
+    .from("payment_orders")
+    .update({ status: "closed" })
+    .eq("id", purchase.id)
+    .eq("user_id", purchase.user_id)
+    .eq("status", "pending");
+
+  if (!updateError) {
+    return { closed: true, paid: false, expiresAt: null, removed: false };
+  }
+
+  // If the DB still enforces CHECK (status IN ('pending','paid')), delete the stale pending row instead.
+  const errCode = (updateError as { code?: string }).code;
+  const errMsg = updateError.message?.toLowerCase() ?? "";
+  if (errCode === "23514" || errMsg.includes("check constraint") || errMsg.includes("payment_orders_status_check")) {
+    const { error: deleteError } = await supabaseAdmin
+      .from("payment_orders")
+      .delete()
+      .eq("id", purchase.id)
+      .eq("user_id", purchase.user_id)
+      .eq("status", "pending");
+    if (deleteError) throw deleteError;
+    return { closed: true, paid: false, expiresAt: null, removed: true };
+  }
+
+  throw updateError;
+}
+
 export async function getSubscriptionStatus(subscriptionId: string) {
   const sub = await razorpay(`subscriptions/${subscriptionId}`, razorpaySubscriptionSchema);
   return formatSubscriptionStatus(sub);
