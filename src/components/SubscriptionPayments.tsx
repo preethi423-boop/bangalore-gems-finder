@@ -14,19 +14,21 @@ import {
   ShieldCheck,
   Tag,
   X,
+  XCircle,
   Zap,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   cancelSubscription,
   checkPayment,
+  closePendingPayment,
   getActiveSubscription,
   paymentAvailability,
   startPayment,
 } from "@/lib/payments.functions";
 import { getFeaturedPromoCode, validatePromoCode } from "@/lib/promo-codes.functions";
 import { openRazorpay } from "@/lib/razorpay-checkout";
-import type { PaymentTier } from "@/lib/payment-rules";
+import { canClosePendingPayment, type PaymentTier } from "@/lib/payment-rules";
 import { SubscriptionPlans } from "./SubscriptionPlans";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -52,6 +54,7 @@ export function SubscriptionPayments({
 }) {
   const create = useServerFn(startPayment);
   const verify = useServerFn(checkPayment);
+  const closePendingFn = useServerFn(closePendingPayment);
   const fetchActiveSub = useServerFn(getActiveSubscription);
   const cancelSubFn = useServerFn(cancelSubscription);
   const availability = useServerFn(paymentAvailability);
@@ -68,6 +71,7 @@ export function SubscriptionPayments({
   const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
   const [promoError, setPromoError] = useState("");
   const [showManualPromo, setShowManualPromo] = useState(false);
+  const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null);
 
   const featuredPromo = useQuery({
     queryKey: ["featured-promo-code"],
@@ -163,6 +167,32 @@ export function SubscriptionPayments({
       }
     },
     onError: (error) => setFailure(error.message),
+  });
+
+  const closePending = useMutation({
+    mutationFn: (id: string) => closePendingFn({ data: { id } }),
+    onSuccess: async (result) => {
+      setConfirmCloseId(null);
+      await client.invalidateQueries({ queryKey: ["payment-orders"] });
+      await client.invalidateQueries({ queryKey: ["subscription-access"] });
+      setFailure("");
+      if (result.paid) {
+        setMessage(
+          `Payment verified. Access expires ${
+            result.expiresAt
+              ? new Date(result.expiresAt).toLocaleString("en-IN")
+              : "on your account's updated expiry date"
+          }.`,
+        );
+        await navigate({ to: "/" });
+      } else {
+        setMessage("Pending payment has been closed.");
+      }
+    },
+    onError: (error) => {
+      setConfirmCloseId(null);
+      setFailure(error.message);
+    },
   });
 
   const purchase = useMutation({
@@ -487,24 +517,70 @@ export function SubscriptionPayments({
                         </span>
                         <CheckCircle2 className="size-4 text-emerald-500" />
                       </>
+                    ) : order.status === "closed" ? (
+                      <span>Closed</span>
                     ) : (
                       <span>Awaiting payment confirmation</span>
                     )}
                   </p>
                 </div>
                 {order.status === "pending" ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="rounded-xl border-[#DDD3C7] bg-white text-xs font-semibold text-[#1C140D] shadow-xs"
-                    disabled={confirm.isPending || checkoutOpen}
-                    onClick={() => {
-                      setFailure("");
-                      confirm.mutate(order.id);
-                    }}
-                  >
-                    <RefreshCw className="size-3.5" /> Check payment
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-xl border-[#DDD3C7] bg-white text-xs font-semibold text-[#1C140D] shadow-xs"
+                      disabled={confirm.isPending || closePending.isPending || checkoutOpen}
+                      onClick={() => {
+                        setFailure("");
+                        setConfirmCloseId(null);
+                        confirm.mutate(order.id);
+                      }}
+                    >
+                      <RefreshCw className="size-3.5" /> Check payment
+                    </Button>
+                    {canClosePendingPayment(order) ? (
+                      confirmCloseId === order.id ? (
+                        <>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="rounded-xl text-xs font-semibold"
+                            disabled={closePending.isPending || confirm.isPending || checkoutOpen}
+                            onClick={() => {
+                              setFailure("");
+                              closePending.mutate(order.id);
+                            }}
+                          >
+                            <XCircle className="size-3.5" />{" "}
+                            {closePending.isPending ? "Closing..." : "Confirm close"}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="rounded-xl text-xs"
+                            disabled={closePending.isPending}
+                            onClick={() => setConfirmCloseId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="rounded-xl border-destructive/40 bg-white text-xs font-semibold text-destructive shadow-xs hover:bg-destructive/10 hover:text-destructive"
+                          disabled={closePending.isPending || confirm.isPending || checkoutOpen}
+                          onClick={() => {
+                            setFailure("");
+                            setConfirmCloseId(order.id);
+                          }}
+                        >
+                          <XCircle className="size-3.5" /> Close payment
+                        </Button>
+                      )
+                    ) : null}
+                  </div>
                 ) : null}
               </li>
             ))}
