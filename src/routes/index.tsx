@@ -1393,6 +1393,10 @@ function Index() {
       }
       return [...list, p];
     });
+    suppressSuggestionsRef.current = true;
+    setQuery("");
+    setSuggestions([]);
+    closeSuggestions();
     closeSearchResults();
   };
 
@@ -2619,6 +2623,8 @@ function Index() {
         setFullMap(false);
         setSheet("half");
         searchInputRef.current?.focus();
+      } else if (tab === "seasonal") {
+        void navigate({ to: "/seasonal-tours" });
       } else if (tab === "saved") {
         setFavoritesOpen(true);
       } else if (tab === "profile") {
@@ -2766,6 +2772,24 @@ function Index() {
             </Button>
             <Button
               size="sm"
+              variant={routePlaces.some((x) => x.id === details.id) ? "default" : "outline"}
+              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
+              aria-pressed={routePlaces.some((x) => x.id === details.id)}
+              onClick={() =>
+                routePlaces.some((x) => x.id === details.id)
+                  ? removeFromRoute(details.id)
+                  : addToRoute(details)
+              }
+            >
+              {routePlaces.some((x) => x.id === details.id) ? (
+                <X className="size-3" />
+              ) : (
+                <Plus className="size-3" />
+              )}
+              {routePlaces.some((x) => x.id === details.id) ? "In route" : "Add"}
+            </Button>
+            <Button
+              size="sm"
               variant={route?.evStation ? "default" : "outline"}
               className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
               aria-pressed={Boolean(route?.evStation)}
@@ -2820,24 +2844,6 @@ function Index() {
                 <RouteIcon className="size-3" />
               )}
               Full route
-            </Button>
-            <Button
-              size="sm"
-              variant={routePlaces.some((x) => x.id === details.id) ? "default" : "outline"}
-              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
-              aria-pressed={routePlaces.some((x) => x.id === details.id)}
-              onClick={() =>
-                routePlaces.some((x) => x.id === details.id)
-                  ? removeFromRoute(details.id)
-                  : addToRoute(details)
-              }
-            >
-              {routePlaces.some((x) => x.id === details.id) ? (
-                <X className="size-3" />
-              ) : (
-                <Plus className="size-3" />
-              )}
-              {routePlaces.some((x) => x.id === details.id) ? "In route" : "Add"}
             </Button>
             <Button
               size="sm"
