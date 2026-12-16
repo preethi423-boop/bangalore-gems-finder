@@ -10,10 +10,10 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { LANGUAGES, type HomeCopy, type LanguageCode, type LanguageOption } from "@/lib/i18n";
 
 /** Crisp circular Namma Spot / Godinexus brand emblem matching the reference design */
-export function NammaSpotLogo({ className = "size-12" }: { className?: string }) {
+export function NammaSpotLogo({ className = "size-10 sm:size-12" }: { className?: string }) {
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center rounded-full bg-white shadow-[0_6px_20px_-6px_rgba(15,23,42,0.22)] ring-1 ring-white/80 ${className}`}
+      className={`relative flex shrink-0 items-center justify-center rounded-full bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.22)] ring-1 ring-white/80 ${className}`}
       aria-label="Namma Spot — Godinexus.com"
     >
       <svg viewBox="0 0 64 64" className="h-[78%] w-[78%]" aria-hidden="true">
@@ -58,27 +58,27 @@ export function HomeHeader({
   compact = false,
 }: HomeHeaderProps) {
   return (
-    <div className="relative flex items-start justify-between gap-2.5">
+    <div className="relative flex items-center justify-between gap-2">
       {/* Left: Brand logo + Greeting + Title + Subtitle */}
-      <div className="flex min-w-0 items-center gap-3">
-        <NammaSpotLogo className={compact ? "size-11" : "size-12 sm:size-[3.25rem]"} />
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[13px] font-bold tracking-tight text-[#0F172A] sm:text-sm">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+        <NammaSpotLogo className={compact ? "size-9 sm:size-11" : "size-10 sm:size-12"} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] font-bold leading-none tracking-tight text-[#0F172A] sm:text-[13px]">
               {t.greeting}
             </span>
-            <span className="text-sm leading-none" role="img" aria-label="wave">
+            <span className="text-xs leading-none sm:text-sm" role="img" aria-label="wave">
               👋
             </span>
             <span className="hidden rounded-full bg-[#8F3A00]/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#8F3A00] sm:inline-flex">
               Namma Spot · godinexus.com
             </span>
           </div>
-          <h1 className="truncate text-[21px] font-extrabold leading-[1.15] tracking-tight text-[#0F172A] sm:text-[24px]">
+          <h1 className="truncate text-[17px] font-extrabold leading-[1.15] tracking-tight text-[#0F172A] sm:text-[23px]">
             {t.heading}
           </h1>
           {!compact ? (
-            <p className="mt-0.5 truncate text-[12px] font-medium text-[#475569] sm:text-[13px]">
+            <p className="mt-0.5 truncate text-[11px] font-medium leading-tight text-[#475569] sm:text-[12.5px]">
               {t.subtitle}
             </p>
           ) : null}
@@ -86,17 +86,17 @@ export function HomeHeader({
       </div>
 
       {/* Right: Language Selector + Notifications Bell (+ Desktop AccountMenu) */}
-      <div className="pointer-events-auto flex shrink-0 items-center gap-2 pt-0.5">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label="Select language"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/95 px-3 text-xs font-semibold text-[#0F172A] shadow-[var(--shadow-float)] ring-1 ring-slate-200/80 backdrop-blur transition-all duration-200 hover:bg-white active:scale-95"
+              className="inline-flex h-8 items-center gap-1 rounded-full bg-white/95 px-2.5 text-[11px] font-semibold text-[#0F172A] shadow-[var(--shadow-float)] ring-1 ring-slate-200/80 backdrop-blur transition-all duration-200 hover:bg-white active:scale-95 sm:h-9 sm:gap-1.5 sm:px-3 sm:text-xs"
             >
-              <Globe className="size-3.5 text-[#0F172A]" />
+              <Globe className="size-3 text-[#0F172A] sm:size-3.5" />
               <span>{langOption.shortLabel}</span>
-              <ChevronDown className="size-3.5 text-slate-500" />
+              <ChevronDown className="size-3 text-slate-500 sm:size-3.5" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40 rounded-2xl p-1.5 shadow-lg">
@@ -118,7 +118,7 @@ export function HomeHeader({
         </DropdownMenu>
 
         {/* Notifications bell on mobile; full AccountMenu (which includes bell) on desktop */}
-        <div className="md:hidden [&_button]:size-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80">
+        <div className="md:hidden [&_button]:size-8 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80 [&_svg]:size-4">
           <UserNotificationsBell signedIn={signedIn} />
         </div>
         <div className="hidden md:flex [&_button]:size-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80">

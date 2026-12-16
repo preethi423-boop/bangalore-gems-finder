@@ -85,14 +85,14 @@ export function SearchBar({
           setFocused(false);
           onSubmit(query);
         }}
-        className={`flex w-full items-center gap-2 rounded-full bg-white p-1.5 pl-4 transition-all duration-200 ${
+        className={`flex w-full items-center gap-2 rounded-full bg-white p-1 pl-3.5 transition-all duration-200 sm:p-1.5 sm:pl-4 ${
           focused
-            ? "shadow-[0_12px_32px_-8px_rgba(143,58,0,0.28)] ring-2 ring-[#8F3A00]/35"
-            : "shadow-[0_10px_28px_-10px_rgba(15,23,42,0.18)] ring-1 ring-slate-200/80"
+            ? "shadow-[0_10px_28px_-8px_rgba(143,58,0,0.28)] ring-2 ring-[#8F3A00]/35"
+            : "shadow-[0_8px_22px_-10px_rgba(15,23,42,0.18)] ring-1 ring-slate-200/80"
         }`}
       >
         <Search
-          className={`size-[18px] shrink-0 transition-colors ${
+          className={`size-4 shrink-0 transition-colors sm:size-[18px] ${
             focused ? "text-[#8F3A00]" : "text-slate-400"
           }`}
         />
@@ -134,7 +134,7 @@ export function SearchBar({
           aria-controls="place-search-suggestions"
           placeholder={t.searchPlaceholder}
           aria-label={t.searchPlaceholder}
-          className="h-9 min-w-0 flex-1 bg-transparent text-[14px] text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+          className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-[#0F172A] placeholder:text-slate-400 focus:outline-none sm:h-9 sm:text-[14px]"
         />
 
         {query.trim().length > 0 ? (
@@ -146,7 +146,7 @@ export function SearchBar({
               onCloseResults();
             }}
             aria-label="Clear search"
-            className="flex size-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            className="flex size-6 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 sm:size-7"
           >
             <X className="size-3.5" />
           </button>
@@ -155,12 +155,12 @@ export function SearchBar({
         <button
           type="submit"
           disabled={isSearching}
-          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#A34400] to-[#873500] px-4 text-sm font-semibold text-white shadow-[0_6px_14px_-4px_rgba(143,58,0,0.55)] transition-all duration-200 hover:brightness-105 active:scale-95 disabled:opacity-70"
+          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-b from-[#A34400] to-[#873500] px-3.5 text-xs font-semibold text-white shadow-[0_4px_12px_-3px_rgba(143,58,0,0.5)] transition-all duration-200 hover:brightness-105 active:scale-95 disabled:opacity-70 sm:h-9 sm:gap-1.5 sm:px-4 sm:text-sm"
         >
           {isSearching ? (
-            <Loader2 className="size-4 animate-spin" />
+            <Loader2 className="size-3.5 animate-spin sm:size-4" />
           ) : (
-            <Crosshair className="size-4 text-[#FFD6AD]" />
+            <Crosshair className="size-3.5 text-[#FFD6AD] sm:size-4" />
           )}
           <span>{t.go}</span>
         </button>
@@ -172,9 +172,9 @@ export function SearchBar({
           id="place-search-suggestions"
           role="listbox"
           aria-label={t.recentSearches}
-          className="ns-animate-pop absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_18px_40px_-14px_rgba(15,23,42,0.22)]"
+          className="ns-animate-pop absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_18px_40px_-14px_rgba(15,23,42,0.22)]"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2 text-xs text-slate-500">
+          <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2 text-[11px] text-slate-500">
             <span className="inline-flex items-center gap-1.5 font-medium">
               <Clock className="size-3.5 text-[#8F3A00]" />
               {t.recentSearches}
@@ -188,9 +188,9 @@ export function SearchBar({
               {t.clearAll}
             </button>
           </div>
-          <ul className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+          <ul className="max-h-56 overflow-y-auto divide-y divide-slate-100">
             {recentSearches.map((item) => (
-              <li key={item.query} className="flex items-center gap-2 px-4 py-2.5 hover:bg-orange-50/50">
+              <li key={item.query} className="flex items-center gap-2 px-3.5 py-2 hover:bg-orange-50/50">
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -198,10 +198,10 @@ export function SearchBar({
                     setFocused(false);
                     onSelectRecent(item);
                   }}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 >
                   <Clock className="size-3.5 shrink-0 text-slate-400" />
-                  <span className="truncate text-sm font-medium text-slate-700">{item.query}</span>
+                  <span className="truncate text-[13px] font-medium text-slate-700">{item.query}</span>
                 </button>
                 <button
                   type="button"
@@ -224,9 +224,9 @@ export function SearchBar({
           id="place-search-suggestions"
           role="listbox"
           aria-label={t.suggestions}
-          className="ns-animate-pop absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_18px_40px_-14px_rgba(15,23,42,0.22)]"
+          className="ns-animate-pop absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_18px_40px_-14px_rgba(15,23,42,0.22)]"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2 text-xs text-slate-500">
+          <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2 text-[11px] text-slate-500">
             <span className="inline-flex items-center gap-1.5 font-medium">
               {suggestionsLoading ? (
                 <>
@@ -248,7 +248,7 @@ export function SearchBar({
           </div>
 
           {suggestions.length > 0 ? (
-            <ul className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+            <ul className="max-h-64 overflow-y-auto divide-y divide-slate-100">
               {suggestions.map((item, idx) => (
                 <li
                   key={item.placeId}
@@ -263,17 +263,17 @@ export function SearchBar({
                       setFocused(false);
                       onSelectSuggestion(item);
                     }}
-                    className="flex w-full items-start gap-3 px-4 py-2.5 text-left"
+                    className="flex w-full items-start gap-2.5 px-3.5 py-2 text-left"
                   >
-                    <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-[#8F3A00]/10 text-[#8F3A00]">
+                    <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#8F3A00]/10 text-[#8F3A00]">
                       <MapPin className="size-3.5" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-800">
+                      <span className="block truncate text-[13px] font-semibold text-slate-800">
                         {item.mainText}
                       </span>
                       {item.secondaryText ? (
-                        <span className="block truncate text-xs text-slate-500">
+                        <span className="block truncate text-[11px] text-slate-500">
                           {item.secondaryText}
                         </span>
                       ) : null}
@@ -292,7 +292,7 @@ export function SearchBar({
                 setFocused(false);
                 onSubmit(query);
               }}
-              className="flex w-full items-center gap-2 border-t border-slate-100 bg-orange-50/40 px-4 py-2.5 text-left text-xs font-semibold text-[#8F3A00] transition hover:bg-orange-50"
+              className="flex w-full items-center gap-2 border-t border-slate-100 bg-orange-50/40 px-3.5 py-2 text-left text-xs font-semibold text-[#8F3A00] transition hover:bg-orange-50"
             >
               <Search className="size-3.5 shrink-0" />
               <span className="truncate">Search all results for “{query.trim()}”</span>
@@ -303,8 +303,8 @@ export function SearchBar({
 
       {/* Search Results Dropdown */}
       {showResults && results.length > 0 ? (
-        <div className="ns-animate-pop absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_20px_44px_-12px_rgba(15,23,42,0.24)]">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2 text-xs text-slate-500">
+        <div className="ns-animate-pop absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_20px_44px_-12px_rgba(15,23,42,0.24)]">
+          <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2 text-[11px] text-slate-500">
             <span className="font-medium">
               {results.length} {results.length === 1 ? "result" : "results"}
             </span>
@@ -317,13 +317,13 @@ export function SearchBar({
               <X className="size-3.5" />
             </button>
           </div>
-          <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+          <ul className="max-h-72 overflow-y-auto divide-y divide-slate-100">
             {results.map((r) => {
               const inRoute = routePlaceIds.has(r.id);
               return (
                 <li
                   key={r.id}
-                  className="flex items-center gap-2 px-4 py-3 transition hover:bg-orange-50/40"
+                  className="flex items-center gap-2 px-3.5 py-2.5 transition hover:bg-orange-50/40"
                 >
                   <button
                     type="button"
@@ -331,26 +331,26 @@ export function SearchBar({
                       onCloseResults();
                       onSelectResult(r);
                     }}
-                    className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                    className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
                   >
-                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-[#8F3A00]/10 text-[#8F3A00]">
-                      <MapPin className="size-4" />
+                    <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-[#8F3A00]/10 text-[#8F3A00]">
+                      <MapPin className="size-3.5" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-800">
+                      <span className="block truncate text-[13px] font-semibold text-slate-800">
                         {r.name}
                       </span>
-                      <span className="block truncate text-xs text-slate-500">{r.address}</span>
+                      <span className="block truncate text-[11px] text-slate-500">{r.address}</span>
                     </span>
                   </button>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     {resultDistances[r.id] != null ? (
                       <Badge variant="secondary" className="rounded-full text-[10px] font-semibold">
                         {resultDistances[r.id]} km
                       </Badge>
                     ) : null}
                     {r.rating ? (
-                      <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-700">
+                      <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-slate-700">
                         <Star className="size-3 fill-amber-400 text-amber-400" />
                         {r.rating.toFixed(1)}
                       </span>
@@ -364,7 +364,7 @@ export function SearchBar({
                         e.stopPropagation();
                         onAddToRoute(r);
                       }}
-                      className={`rounded-full border p-1.5 transition active:scale-95 ${
+                      className={`rounded-full border p-1 transition active:scale-95 ${
                         inRoute
                           ? "border-[#8F3A00] bg-[#8F3A00] text-white"
                           : "border-slate-200 text-slate-500 hover:border-[#8F3A00]/50 hover:text-[#8F3A00]"

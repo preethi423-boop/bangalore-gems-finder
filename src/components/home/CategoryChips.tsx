@@ -78,7 +78,7 @@ export function CategoryChips({
 
   return (
     <div
-      className="pointer-events-auto ns-no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto py-0.5"
+      className="pointer-events-auto ns-no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 sm:gap-2"
       role="tablist"
       aria-label="Quick discovery categories"
     >
@@ -92,14 +92,14 @@ export function CategoryChips({
             role="tab"
             aria-selected={active}
             onClick={() => onSelectCategory(chip.id)}
-            className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold transition-all duration-200 active:scale-95 ${
+            className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[11.5px] font-semibold transition-all duration-200 active:scale-95 sm:h-9 sm:gap-1.5 sm:px-3.5 sm:text-[13px] ${
               active
-                ? "bg-[#8F3A00] text-white shadow-[0_6px_16px_-4px_rgba(143,58,0,0.48)]"
-                : "bg-white/95 text-[#1E293B] shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] ring-1 ring-slate-200/80 hover:bg-white hover:ring-[#8F3A00]/40"
+                ? "bg-[#8F3A00] text-white shadow-[0_4px_12px_-3px_rgba(143,58,0,0.48)]"
+                : "bg-white/95 text-[#1E293B] shadow-[0_3px_10px_-4px_rgba(15,23,42,0.12)] ring-1 ring-slate-200/80 hover:bg-white hover:ring-[#8F3A00]/40"
             }`}
           >
             <Icon
-              className={`size-3.5 shrink-0 ${
+              className={`size-3 shrink-0 sm:size-3.5 ${
                 active
                   ? chip.id === "nearme"
                     ? "fill-white/20 text-white"
@@ -110,7 +110,7 @@ export function CategoryChips({
             <span>{chip.label}</span>
             {chip.badge ? (
               <span
-                className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                className={`ml-0.5 rounded-full px-1.5 text-[9.5px] font-bold ${
                   active ? "bg-white/20 text-white" : "bg-[#8F3A00]/12 text-[#8F3A00]"
                 }`}
               >
@@ -126,10 +126,10 @@ export function CategoryChips({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/95 px-3.5 text-[13px] font-semibold text-[#1E293B] shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] ring-1 ring-slate-200/80 transition-all duration-200 hover:bg-white hover:ring-[#8F3A00]/40 active:scale-95"
+            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/95 px-3 text-[11.5px] font-semibold text-[#1E293B] shadow-[0_3px_10px_-4px_rgba(15,23,42,0.12)] ring-1 ring-slate-200/80 transition-all duration-200 hover:bg-white hover:ring-[#8F3A00]/40 active:scale-95 sm:h-9 sm:px-3.5 sm:text-[13px]"
           >
             <span>{t.catMore}</span>
-            <ChevronDown className="size-3.5 text-slate-500" />
+            <ChevronDown className="size-3 text-slate-500 sm:size-3.5" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56 rounded-2xl p-2 shadow-xl">
