@@ -15,6 +15,7 @@ export type PlaceLite = {
   ratingCount?: number;
   priceLevel?: string;
   primaryType?: string;
+  photoName?: string;
 };
 
 export type PlaceSuggestion = {
@@ -106,6 +107,7 @@ function toLite(p: any): PlaceLite {
     ratingCount: p.userRatingCount,
     priceLevel: p.priceLevel,
     primaryType: p.primaryTypeDisplayName?.text,
+    photoName: typeof p.photos?.[0]?.name === "string" ? p.photos[0].name : undefined,
   };
 }
 
@@ -133,7 +135,7 @@ function getParkingDetails(parkingOptions: Record<string, boolean> | undefined) 
 }
 
 const LITE_MASK =
-  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.priceLevel,places.primaryTypeDisplayName";
+  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.priceLevel,places.primaryTypeDisplayName,places.photos";
 
 const BLR = { latitude: 12.9716, longitude: 77.5946 };
 
