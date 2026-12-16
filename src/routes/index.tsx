@@ -116,7 +116,7 @@ import {
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { SearchBar } from "@/components/home/SearchBar";
 import { CategoryChips, type HomeCategoryId } from "@/components/home/CategoryChips";
-import { NearbyPicksSection, type NearbyPickItem } from "@/components/home/NearbyPicksSection";
+import { NearbyPicksSection, PlacePickCard, type NearbyPickItem } from "@/components/home/NearbyPicksSection";
 import { SavedTravelPlansBanner } from "@/components/home/SavedTravelPlansBanner";
 import { BottomNav, type BottomNavTab } from "@/components/home/BottomNav";
 
@@ -2835,25 +2835,47 @@ function Index() {
             const Icon = GROUP_ICON[group.key] ?? MapPin;
             if (!group.places.length && !group.error && group.key !== "streetfood") return null;
             return (
-              <div key={group.key} className="mt-5">
-                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                  <Icon className="size-4 text-primary" />
-                  {group.label}
-                  <span className="text-xs font-normal text-muted-foreground">
-                    · {group.places.length} within {rangeKm} km
+              <section key={group.key} className="mt-5">
+                <div className="mb-2.5 flex items-center gap-2">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#8F3A00]/10 text-[#8F3A00]">
+                    <Icon className="size-3.5" />
                   </span>
-                </h3>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-[14.5px] font-extrabold leading-tight text-[#0F172A]">
+                      {group.label}
+                    </h3>
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {group.places.length} {group.places.length === 1 ? "spot" : "spots"} within {rangeKm} km
+                    </p>
+                  </div>
+                </div>
                 {group.error ? (
                   <p role="alert" className="text-xs text-destructive">{group.error}</p>
                 ) : !group.places.length ? (
-                  <p className="text-xs text-muted-foreground">No street food results found near this place.</p>
-                ) : null}
-                <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
-                  {group.places.map((p) => (
-                    <PlaceCard key={p.id} p={p} onClick={() => select(p)} />
-                  ))}
-                </div>
-              </div>
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-500">
+                    No street food results found near this place.
+                  </p>
+                ) : (
+                  <div className="ns-no-scrollbar -mx-1 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-1 pb-2">
+                    {group.places.map((p) => (
+                      <PlacePickCard
+                        key={`${group.key}-${p.id}`}
+                        item={{
+                          ...p,
+                          kind: group.key,
+                          categoryLabel: p.primaryType || group.label,
+                          distanceKm: distanceKm(details, p),
+                        }}
+                        isFav={favoriteIds.has(p.id)}
+                        onToggleFav={handleToggleFavoriteItem}
+                        onViewDetails={(item) => select(item)}
+                        viewDetailsLabel={t.viewDetails}
+                        gridMode={false}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
             );
           })}
 
@@ -3133,7 +3155,7 @@ function Index() {
             <div className="h-1.5 w-11 rounded-full bg-slate-300/90" />
           </div>
 
-          <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-3.5 pb-4 sm:px-4 sm:pb-6">
+          <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-3.5 pt-1 pb-4 sm:px-4 sm:pb-6">
             {discoverySheetBody(false)}
           </div>
         </section>
