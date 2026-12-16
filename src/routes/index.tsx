@@ -106,6 +106,7 @@ import {
   type SeasonalTourPlan,
 } from "@/lib/seasonal-tours";
 import { useLanguage } from "@/lib/i18n";
+import { getCorridorSearchPoints, isFoodOrBrandSearch, rankPlacesOnTheWay } from "@/lib/on-the-way";
 import {
   addRecentSearch,
   clearRecentSearches,
@@ -396,6 +397,8 @@ function Index() {
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const [resultDistances, setResultDistances] = useState<Record<string, number>>({});
+  const [onTheWayTargetName, setOnTheWayTargetName] = useState<string | null>(null);
+  const [onTheWayDetours, setOnTheWayDetours] = useState<Record<string, number>>({});
   const [nearMeMode, setNearMeMode] = useState(false);
   const [lastNearbyQuery, setLastNearbyQuery] = useState<string | null>(null);
   const [details, setDetails] = useState<PlaceDetails | null>(null);
@@ -493,6 +496,93 @@ function Index() {
         ((import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY as string | undefined) ??
           "");
 
+      const activeDestination =
+        details && details.id !== CURRENT_LOCATION_ID
+          ? details
+          : lastPlace && lastPlace.id !== CURRENT_LOCATION_ID
+            ? lastPlace
+            : null;
+      const shouldSearchOnTheWay =
+        Boolean(activeDestination) && isFoodOrBrandSearch(q);
+
+      if (shouldSearchOnTheWay && activeDestination) {
+        let origin = userLocation ?? center ?? BLR;
+        let usedCurrentLocation = Boolean(userLocation);
+        try {
+          origin = await getMyLocation();
+          usedCurrentLocation = true;
+        } catch {
+          origin = userLocation ?? center ?? BLR;
+        }
+        // If map center is already sitting on the destination and GPS wasn't fetched, fall back to BLR
+        if (distanceKm(origin, activeDestination) < 0.3 && !usedCurrentLocation) {
+          origin = BLR;
+        }
+
+        const corridorPoints = getCorridorSearchPoints(
+          origin,
+          { lat: activeDestination.lat, lng: activeDestination.lng },
+          route?.polyline,
+        );
+        const collected: PlaceLite[] = [];
+        const seen = new Set<string>();
+
+        if (browserKey) {
+          const batches = await Promise.all(
+            corridorPoints.map((pt) =>
+              searchPlacesPaginated({
+                query: q,
+                apiKey: browserKey,
+                origin: pt.center,
+                radiusKm: pt.radiusKm,
+                maxPages: 2,
+              }).catch(() => [] as PlaceLite[]),
+            ),
+          );
+          for (const batch of batches) {
+            for (const p of batch) {
+              if (p.id === activeDestination.id || seen.has(p.id)) continue;
+              seen.add(p.id);
+              collected.push(p);
+            }
+          }
+        }
+
+        if (collected.length === 0) {
+          const fallback = browserKey
+            ? await (userKey ? searchPlacesWithKey(userKey, q) : doSearch({ data: { query: q } }))
+            : await doSearch({ data: { query: q } });
+          for (const p of fallback) {
+            if (p.id !== activeDestination.id && !seen.has(p.id)) {
+              seen.add(p.id);
+              collected.push(p);
+            }
+          }
+        }
+
+        const ranked = rankPlacesOnTheWay({
+          places: collected,
+          origin,
+          destination: { lat: activeDestination.lat, lng: activeDestination.lng },
+          polyline: route?.polyline,
+        });
+
+        return {
+          data: ranked.map((r) => r.place),
+          distances: Object.fromEntries(
+            ranked.map((r) => [r.place.id, r.distanceFromOriginKm]),
+          ),
+          detours: Object.fromEntries(ranked.map((r) => [r.place.id, r.detourKm])),
+          onTheWayTargetName: activeDestination.name,
+          origin,
+          usedCurrentLocation,
+          wasNearby: false,
+          radiusKm: range,
+          queryText: q,
+          version,
+        };
+      }
+
       if (useNearby && browserKey) {
         let origin = center;
         let usedCurrentLocation = false;
@@ -576,7 +666,7 @@ function Index() {
         autoSelectFirst: Boolean(autoSelectFirst),
       };
     },
-    onSuccess: ({ data, distances, origin, usedCurrentLocation, wasNearby, radiusKm, queryText, version, autoSelectFirst }) => {
+    onSuccess: ({ data, distances, detours, onTheWayTargetName: wayTarget, origin, usedCurrentLocation, wasNearby, radiusKm, queryText, version, autoSelectFirst }) => {
       if (version !== searchVersion.current) return;
       setResults(data);
       if (autoSelectFirst && data.length > 0) {
@@ -597,6 +687,8 @@ function Index() {
       }
       setShowResults(data.length > 0);
       setResultDistances(distances);
+      setOnTheWayTargetName(wayTarget ?? null);
+      setOnTheWayDetours(detours ?? {});
       if (wasNearby) {
         setLastNearbyQuery(queryText);
         setDetails(null);
@@ -1287,7 +1379,20 @@ function Index() {
   }, [closeSearchResults, selectMutation.reset, selectByIdMutation.reset]);
 
   const addToRoute = (p: PlaceLite) => {
-    setRoutePlaces((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
+    const activeDest =
+      details && details.id !== CURRENT_LOCATION_ID
+        ? details
+        : lastPlace && lastPlace.id !== CURRENT_LOCATION_ID
+          ? lastPlace
+          : null;
+    setRoutePlaces((list) => {
+      if (list.some((x) => x.id === p.id)) return list;
+      if (activeDest && activeDest.id !== p.id && onTheWayTargetName) {
+        const withoutDest = list.filter((x) => x.id !== activeDest.id);
+        return [...withoutDest, p, activeDest];
+      }
+      return [...list, p];
+    });
     closeSearchResults();
   };
 
@@ -1381,6 +1486,8 @@ function Index() {
     setShowResults(false);
     setResults([]);
     setResultDistances({});
+    setOnTheWayTargetName(null);
+    setOnTheWayDetours({});
     searchMutation.mutate({
       q: value,
       version: ++searchVersion.current,
@@ -3033,6 +3140,8 @@ function Index() {
               results={results}
               showResults={showResults}
               resultDistances={resultDistances}
+              onTheWayTargetName={onTheWayTargetName}
+              onTheWayDetours={onTheWayDetours}
               routePlaceIds={routePlaceIds}
               onSelectResult={select}
               onAddToRoute={addToRoute}
