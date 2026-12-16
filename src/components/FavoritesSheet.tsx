@@ -13,30 +13,43 @@ import { getFavorites, removeFavorite, type Favorite } from "@/lib/favorites";
 export function FavoritesSheet({
   onOpenPlace,
   version,
+  controlledOpen,
+  onControlledOpenChange,
+  hideTrigger = false,
 }: {
   onOpenPlace: (placeId: string) => void;
   version: number;
+  controlledOpen?: boolean;
+  onControlledOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = typeof controlledOpen === "boolean" ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (typeof controlledOpen === "boolean") onControlledOpenChange?.(next);
+    else setInternalOpen(next);
+  };
   const [items, setItems] = useState<Favorite[]>([]);
 
   useEffect(() => setItems(getFavorites()), [version, open]);
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/90 px-3 py-1 text-xs text-muted-foreground backdrop-blur transition hover:border-primary/50 hover:text-foreground"
-        >
-          <Heart className="size-3.5" /> Favorites
-          {items.length ? (
-            <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
-              {items.length}
-            </span>
-          ) : null}
-        </button>
-      </SheetTrigger>
+      {!hideTrigger ? (
+        <SheetTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/90 px-3 py-1 text-xs text-muted-foreground backdrop-blur transition hover:border-primary/50 hover:text-foreground"
+          >
+            <Heart className="size-3.5" /> Favorites
+            {items.length ? (
+              <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
+                {items.length}
+              </span>
+            ) : null}
+          </button>
+        </SheetTrigger>
+      ) : null}
       <SheetContent side="right" className="w-[86vw] max-w-sm overflow-y-auto">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2 text-base">

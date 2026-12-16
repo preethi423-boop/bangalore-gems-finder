@@ -1,5 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Map as MapIcon, Satellite, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Heart,
+  Layers,
+  Loader2,
+  Map as MapIcon,
+  MapPin,
+  Maximize2,
+  Minimize2,
+  Navigation,
+  Satellite,
+  Star,
+  X,
+} from "lucide-react";
 import { getDefaultMapsKey, type PlaceLite } from "@/lib/places.functions";
 import { decodePolyline } from "@/lib/tour-route";
 import {
@@ -27,48 +41,80 @@ function loadMaps(): Promise<void> {
   loaderPromise = (async () => {
     let fallback = "";
     if (!activeUserKey()) {
-      try { fallback = await getDefaultMapsKey(); } catch { /* use built-in */ }
+      try {
+        fallback = await getDefaultMapsKey();
+      } catch {
+        /* use built-in */
+      }
     }
     return fallback;
-  })().then((ownDefault) => new Promise<void>((resolve, reject) => {
-    const usingUserKey = Boolean(activeUserKey());
-    const key = activeUserKey() || ownDefault || effectiveMapsKey();
-    const channel = import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_TRACKING_ID;
-    window.__initBlrMap = () => resolve();
-    // Google calls this global when it rejects the key in use (billing off,
-    // referrer restrictions, disabled API). Fall back to the built-in key.
-    window.gm_authFailure = () => {
-      if (usingUserKey) markMapsKeyRejected();
-      if (shouldRetryAfterKeyFailure()) {
-        window.location.reload();
-        return;
-      }
-      loaderPromise = null;
-      reject(new Error("maps-key-rejected"));
-    };
-    const s = document.createElement("script");
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${key}&libraries=geometry&loading=async&callback=__initBlrMap&channel=${channel}`;
-    s.async = true;
-    s.onerror = () => reject(new Error("Failed to load map"));
-    document.head.appendChild(s);
-  }));
-  loaderPromise.catch(() => { loaderPromise = null; });
+  })().then(
+    (ownDefault) =>
+      new Promise<void>((resolve, reject) => {
+        const usingUserKey = Boolean(activeUserKey());
+        const key = activeUserKey() || ownDefault || effectiveMapsKey();
+        const channel = import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_TRACKING_ID;
+        window.__initBlrMap = () => resolve();
+        window.gm_authFailure = () => {
+          if (usingUserKey) markMapsKeyRejected();
+          if (shouldRetryAfterKeyFailure()) {
+            window.location.reload();
+            return;
+          }
+          loaderPromise = null;
+          reject(new Error("maps-key-rejected"));
+        };
+        const s = document.createElement("script");
+        s.src = `https://maps.googleapis.com/maps/api/js?key=${key}&libraries=geometry&loading=async&callback=__initBlrMap&channel=${channel}`;
+        s.async = true;
+        s.onerror = () => reject(new Error("Failed to load map"));
+        document.head.appendChild(s);
+      }),
+  );
+  loaderPromise.catch(() => {
+    loaderPromise = null;
+  });
   return loaderPromise;
 }
 
 export type MapMarker = PlaceLite & { kind?: string };
 
 export const MARKER_STYLE: Record<string, { color: string; glyph: string; label: string }> = {
-  main: { color: "#c2410c", glyph: "", label: "Selected place" },
-  parking: { color: "#2563eb", glyph: "P", label: "Parking" },
-  streetfood: { color: "#ea580c", glyph: "", label: "Street food" },
-  shopping: { color: "#7c3aed", glyph: "", label: "Shopping" },
-  sights: { color: "#0f766e", glyph: "", label: "Must see" },
-  stays: { color: "#be185d", glyph: "H", label: "Hotels & stays" },
-  cafes: { color: "#b45309", glyph: "", label: "Cafes & eats" },
-  evcar: { color: "#16a34a", glyph: "⚡", label: "Car charging" },
-  evbike: { color: "#84cc16", glyph: "⚡", label: "Bike charging" },
+  main: { color: "#8F3A00", glyph: "★", label: "Selected place" },
+  parking: { color: "#2563EB", glyph: "P", label: "Parking" },
+  streetfood: { color: "#EA580C", glyph: "🍽", label: "Food" },
+  shopping: { color: "#7C3AED", glyph: "🛍", label: "Shopping" },
+  sights: { color: "#15803D", glyph: "🏛", label: "Must see" },
+  stays: { color: "#BE185D", glyph: "H", label: "Hotels & stays" },
+  cafes: { color: "#D97706", glyph: "☕", label: "Cafes & eats" },
+  evcar: { color: "#16A34A", glyph: "⚡", label: "Car EV" },
+  evbike: { color: "#65A30D", glyph: "⚡", label: "Bike EV" },
 };
+
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const s1 = Math.sin(dLat / 2);
+  const s2 = Math.sin(dLng / 2);
+  const h = s1 * s1 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * s2 * s2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+/** Generate a crisp teardrop SVG data URI for category pins */
+function buildPinSvgUrl(color: string, isMain: boolean): string {
+  const size = isMain ? 38 : 30;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${Math.round(
+    size * 1.24,
+  )}" viewBox="0 0 36 44"><defs><filter id="s" x="-20%" y="-10%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="1.8" flood-color="#0f172a" flood-opacity="0.28"/></filter></defs><path filter="url(#s)" d="M18 2C9.7 2 3 8.7 3 17c0 10.2 13.6 23.1 14.3 23.8.4.4 1 .4 1.4 0C19.4 40.1 33 27.2 33 17 33 8.7 26.3 2 18 2z" fill="${color}" stroke="#ffffff" stroke-width="2.5"/><circle cx="18" cy="16.5" r="5.5" fill="#ffffff"/></svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+/** Generate a crisp cluster badge SVG */
+function buildClusterSvgUrl(count: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="42" viewBox="0 0 42 42"><circle cx="21" cy="21" r="19" fill="#8F3A00" fill-opacity="0.22"/><circle cx="21" cy="21" r="14" fill="#8F3A00" stroke="#ffffff" stroke-width="2.5"/><text x="21" y="25.5" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12" font-weight="700">${count}</text></svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
 
 type Props = {
   center: { lat: number; lng: number };
@@ -82,6 +128,15 @@ type Props = {
   threeD?: boolean;
   satellite?: boolean;
   onSatelliteChange?: (value: boolean) => void;
+  userLocation?: { lat: number; lng: number } | null;
+  onLocateMe?: () => void;
+  locating?: boolean;
+  fullMap?: boolean;
+  onToggleFullMap?: () => void;
+  favoriteIds?: Set<string>;
+  onToggleFavorite?: (p: PlaceLite) => void;
+  enablePreviewCard?: boolean;
+  floatingControlsClassName?: string;
 };
 
 export function MapView({
@@ -96,10 +151,21 @@ export function MapView({
   threeD,
   satellite: controlledSatellite,
   onSatelliteChange,
+  userLocation,
+  onLocateMe,
+  locating = false,
+  fullMap = false,
+  onToggleFullMap,
+  favoriteIds,
+  onToggleFavorite,
+  enablePreviewCard = false,
+  floatingControlsClassName = "right-3 bottom-6",
 }: Props) {
   const el = useRef<HTMLDivElement | null>(null);
   const map = useRef<any>(null);
   const drawn = useRef<any[]>([]);
+  const userLocMarkerRef = useRef<any>(null);
+  const userLocHaloRef = useRef<any>(null);
   const line = useRef<any>(null);
   const poiRef = useRef(onPoiSelect);
   poiRef.current = onPoiSelect;
@@ -109,13 +175,24 @@ export function MapView({
   blockedClickRef.current = onBlockedMapClick;
   const canSearchRef = useRef(canSearch);
   canSearchRef.current = canSearch;
+  const enablePreviewRef = useRef(enablePreviewCard);
+  enablePreviewRef.current = enablePreviewCard;
   const drawnSignatureRef = useRef("");
-  const latestMarkersRef = useRef<{ main?: PlaceLite | null; markers: MapMarker[] }>({ main, markers });
+  const latestMarkersRef = useRef<{ main?: PlaceLite | null; markers: MapMarker[] }>({
+    main,
+    markers,
+  });
   latestMarkersRef.current = { main, markers };
+
   const [mapReady, setMapReady] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState(14);
+  const [previewPlace, setPreviewPlace] = useState<MapMarker | null>(null);
   const [internalSatellite, setInternalSatellite] = useState(false);
   const isControlledSatellite = typeof controlledSatellite === "boolean";
   const satellite = isControlledSatellite ? controlledSatellite : internalSatellite;
+  const satelliteRef = useRef(satellite);
+  satelliteRef.current = satellite;
+
   const setSatellite = (next: boolean | ((prev: boolean) => boolean)) => {
     const resolved = typeof next === "function" ? next(satelliteRef.current) : next;
     if (isControlledSatellite) {
@@ -124,9 +201,7 @@ export function MapView({
       setInternalSatellite(resolved);
     }
   };
-  const satelliteRef = useRef(satellite);
-  satelliteRef.current = satellite;
-  // Set client-side only to avoid an SSR hydration mismatch.
+
   const [keyNotice, setKeyNotice] = useState(false);
   useEffect(() => {
     setKeyNotice(isMapsKeyRejected());
@@ -147,15 +222,20 @@ export function MapView({
             center,
             zoom: 14,
             disableDefaultUI: true,
-            zoomControl: true,
+            zoomControl: false,
             rotateControl: true,
             tiltInteractionEnabled: true,
             gestureHandling: "greedy",
             clickableIcons: canSearchRef.current,
           });
-          // Tapping any Google POI or map location: block and prompt for premium
-          // when search access has expired; otherwise load the place's details.
+
+          map.current.addListener("zoom_changed", () => {
+            const z = map.current?.getZoom?.();
+            if (typeof z === "number") setZoomLevel(z);
+          });
+
           map.current.addListener("click", (e: any) => {
+            setPreviewPlace(null);
             if (!canSearchRef.current) {
               e?.stop?.();
               blockedClickRef.current?.();
@@ -178,7 +258,6 @@ export function MapView({
     };
   }, []);
 
-  // Dynamically disable Google's built-in clickable POI icons whenever search is blocked
   useEffect(() => {
     if (!map.current) return;
     map.current.setOptions({ clickableIcons: canSearch });
@@ -189,6 +268,49 @@ export function MapView({
     map.current.panTo(center);
   }, [center.lat, center.lng, routePolyline]);
 
+  // Draw pulsing blue dot + translucent halo for current user location
+  useEffect(() => {
+    if (!mapReady || !map.current || !window.google?.maps) return;
+    if (userLocMarkerRef.current) {
+      userLocMarkerRef.current.setMap(null);
+      userLocMarkerRef.current = null;
+    }
+    if (userLocHaloRef.current) {
+      userLocHaloRef.current.setMap(null);
+      userLocHaloRef.current = null;
+    }
+    if (!userLocation) return;
+
+    userLocHaloRef.current = new window.google.maps.Circle({
+      map: map.current,
+      center: userLocation,
+      radius: 180,
+      fillColor: "#2563EB",
+      fillOpacity: 0.16,
+      strokeColor: "#3B82F6",
+      strokeOpacity: 0.35,
+      strokeWeight: 1,
+      clickable: false,
+      zIndex: 800,
+    });
+
+    userLocMarkerRef.current = new window.google.maps.Marker({
+      position: userLocation,
+      map: map.current,
+      title: "Your current location",
+      zIndex: 950,
+      clickable: false,
+      icon: {
+        path: window.google.maps.SymbolPath.CIRCLE,
+        scale: 8,
+        fillColor: "#2563EB",
+        fillOpacity: 1,
+        strokeColor: "#FFFFFF",
+        strokeWeight: 3,
+      },
+    });
+  }, [mapReady, userLocation?.lat, userLocation?.lng]);
+
   useEffect(() => {
     let raf = 0;
     const apply = () => {
@@ -197,7 +319,7 @@ export function MapView({
         return;
       }
       map.current.setMapTypeId(
-        satellite ? window.google.maps.MapTypeId.HYBRID : window.google.maps.MapTypeId.ROADMAP
+        satellite ? window.google.maps.MapTypeId.HYBRID : window.google.maps.MapTypeId.ROADMAP,
       );
     };
     apply();
@@ -220,8 +342,6 @@ export function MapView({
         map.current.setCenter(center);
         if (satellite) {
           map.current.setZoom(19);
-          // 45° aerial imagery only kicks in once the tiles for this zoom exist,
-          // so re-apply tilt/heading after the first tile load.
           const tiltIn = () => {
             map.current.setTilt(45);
             map.current.setHeading(45);
@@ -244,13 +364,16 @@ export function MapView({
     return () => clearTimeout(raf);
   }, [threeD, satellite, center.lat, center.lng, routePolyline]);
 
+  // Bucket zoom for lightweight clustering without excessive redraws
+  const clusterBucket = zoomLevel >= 15 ? 0 : zoomLevel >= 13 ? 1 : 2;
+
   const markersSignature = useMemo(() => {
     const mainKey = main ? `main:${main.id}:${main.lat}:${main.lng}:${main.name}` : "";
     const restKey = markers
       .map((p) => `${p.id}:${p.lat}:${p.lng}:${p.kind ?? ""}:${p.name}`)
       .join("|");
-    return `${mainKey}||${restKey}`;
-  }, [main, markers]);
+    return `${clusterBucket}::${mainKey}||${restKey}`;
+  }, [main, markers, clusterBucket]);
 
   useEffect(() => {
     if (!mapReady || !map.current || !window.google) return;
@@ -258,29 +381,114 @@ export function MapView({
     drawnSignatureRef.current = markersSignature;
     drawn.current.forEach((m) => m.setMap(null));
     drawn.current = [];
+
     const { main: currentMain, markers: currentMarkers } = latestMarkersRef.current;
-    const all: MapMarker[] = [
-      ...(currentMain ? [{ ...currentMain, kind: "main" }] : []),
-      ...currentMarkers,
-    ];
-    all.forEach((p) => {
-      const style = MARKER_STYLE[p.kind ?? ""] ?? { color: "#0f766e", glyph: "" };
-      const isMain = p.kind === "main";
+
+    // Draw main selected marker first
+    if (currentMain) {
+      const mainMarker = new window.google.maps.Marker({
+        position: { lat: currentMain.lat, lng: currentMain.lng },
+        map: map.current,
+        title: currentMain.name,
+        zIndex: 999,
+        icon: {
+          url: buildPinSvgUrl(MARKER_STYLE.main.color, true),
+          scaledSize: new window.google.maps.Size(38, 47),
+          anchor: new window.google.maps.Point(19, 45),
+        },
+      });
+      mainMarker.addListener("click", () => {
+        if (!canSearchRef.current) {
+          blockedClickRef.current?.();
+          return;
+        }
+        if (enablePreviewRef.current) {
+          setPreviewPlace({ ...currentMain, kind: "main" });
+        } else {
+          markerClickRef.current?.(currentMain);
+        }
+      });
+      drawn.current.push(mainMarker);
+    }
+
+    // Lightweight spatial grid clustering when zoomed out with many markers
+    const shouldCluster = clusterBucket > 0 && currentMarkers.length > 14;
+    const gridDeg = clusterBucket === 2 ? 0.028 : 0.011;
+
+    if (shouldCluster) {
+      const buckets = new Map<string, MapMarker[]>();
+      for (const p of currentMarkers) {
+        const key = `${Math.floor(p.lat / gridDeg)}:${Math.floor(p.lng / gridDeg)}`;
+        const arr = buckets.get(key) ?? [];
+        arr.push(p);
+        buckets.set(key, arr);
+      }
+
+      buckets.forEach((group) => {
+        if (group.length === 1) {
+          const p = group[0];
+          const style = MARKER_STYLE[p.kind ?? ""] ?? { color: "#15803D", glyph: "", label: "Place" };
+          const marker = new window.google.maps.Marker({
+            position: { lat: p.lat, lng: p.lng },
+            map: map.current,
+            title: p.name,
+            zIndex: p.kind?.startsWith("ev") ? 500 : 10,
+            icon: {
+              url: buildPinSvgUrl(style.color, false),
+              scaledSize: new window.google.maps.Size(30, 37),
+              anchor: new window.google.maps.Point(15, 36),
+            },
+          });
+          marker.addListener("click", () => {
+            if (!canSearchRef.current) {
+              blockedClickRef.current?.();
+              return;
+            }
+            if (enablePreviewRef.current) {
+              setPreviewPlace(p);
+              map.current?.panTo({ lat: p.lat, lng: p.lng });
+            } else {
+              markerClickRef.current?.(p);
+            }
+          });
+          drawn.current.push(marker);
+        } else {
+          const avgLat = group.reduce((s, p) => s + p.lat, 0) / group.length;
+          const avgLng = group.reduce((s, p) => s + p.lng, 0) / group.length;
+          const clusterMarker = new window.google.maps.Marker({
+            position: { lat: avgLat, lng: avgLng },
+            map: map.current,
+            title: `${group.length} places — tap to zoom in`,
+            zIndex: 600,
+            icon: {
+              url: buildClusterSvgUrl(group.length),
+              scaledSize: new window.google.maps.Size(42, 42),
+              anchor: new window.google.maps.Point(21, 21),
+            },
+          });
+          clusterMarker.addListener("click", () => {
+            map.current?.panTo({ lat: avgLat, lng: avgLng });
+            const curZoom = map.current?.getZoom?.() ?? 13;
+            map.current?.setZoom(Math.min(17, curZoom + 2));
+          });
+          drawn.current.push(clusterMarker);
+        }
+      });
+      return;
+    }
+
+    // Individual category pins
+    currentMarkers.forEach((p) => {
+      const style = MARKER_STYLE[p.kind ?? ""] ?? { color: "#15803D", glyph: "", label: "Place" };
       const marker = new window.google.maps.Marker({
         position: { lat: p.lat, lng: p.lng },
         map: map.current,
         title: p.name,
-        zIndex: isMain ? 999 : p.kind?.startsWith("ev") ? 500 : 1,
-        label: style.glyph
-          ? { text: style.glyph, color: "#ffffff", fontSize: "11px", fontWeight: "700" }
-          : undefined,
+        zIndex: p.kind?.startsWith("ev") ? 500 : 10,
         icon: {
-          path: window.google.maps.SymbolPath.CIRCLE,
-          scale: isMain ? 11 : style.glyph ? 9 : 6,
-          fillColor: style.color,
-          fillOpacity: 1,
-          strokeColor: "#ffffff",
-          strokeWeight: 2,
+          url: buildPinSvgUrl(style.color, false),
+          scaledSize: new window.google.maps.Size(30, 37),
+          anchor: new window.google.maps.Point(15, 36),
         },
       });
       marker.addListener("click", () => {
@@ -288,11 +496,16 @@ export function MapView({
           blockedClickRef.current?.();
           return;
         }
-        markerClickRef.current?.(p);
+        if (enablePreviewRef.current) {
+          setPreviewPlace(p);
+          map.current?.panTo({ lat: p.lat, lng: p.lng });
+        } else {
+          markerClickRef.current?.(p);
+        }
       });
       drawn.current.push(marker);
     });
-  }, [mapReady, markersSignature]);
+  }, [mapReady, markersSignature, clusterBucket]);
 
   useEffect(() => {
     if (!mapReady || !map.current || !window.google?.maps) return;
@@ -308,14 +521,20 @@ export function MapView({
     line.current = new window.google.maps.Polyline({
       path,
       map: map.current,
-      strokeColor: "#c2410c",
-      strokeOpacity: 0.9,
+      strokeColor: "#8F3A00",
+      strokeOpacity: 0.92,
       strokeWeight: 5,
     });
     const bounds = new window.google.maps.LatLngBounds();
     path.forEach((pt: any) => bounds.extend(pt));
     map.current.fitBounds(bounds, 60);
   }, [mapReady, routePolyline]);
+
+  const refOrigin = userLocation ?? center;
+  const previewDistance = previewPlace
+    ? haversineKm(refOrigin, { lat: previewPlace.lat, lng: previewPlace.lng })
+    : null;
+  const previewFav = previewPlace ? Boolean(favoriteIds?.has(previewPlace.id)) : false;
 
   return (
     <div className="relative h-full w-full">
@@ -340,8 +559,65 @@ export function MapView({
           </button>
         </div>
       ) : null}
-      <div ref={el} className="h-full w-full" aria-label="Map of the selected place" />
-      {!isControlledSatellite ? (
+
+      <div ref={el} className="h-full w-full" aria-label="Interactive Namma Spot map" />
+
+      {/* Floating Circular White Map Controls matching the reference screenshot */}
+      <div
+        className={`pointer-events-auto absolute z-20 flex flex-col gap-2.5 ${floatingControlsClassName}`}
+      >
+        {onLocateMe ? (
+          <button
+            type="button"
+            onClick={onLocateMe}
+            disabled={locating}
+            aria-label="Current location"
+            title="Current location"
+            className="flex size-11 items-center justify-center rounded-full bg-white text-[#0F172A] shadow-[var(--shadow-float)] ring-1 ring-slate-200/80 transition-all duration-200 hover:bg-orange-50/70 hover:text-[#8F3A00] active:scale-95 disabled:opacity-70"
+          >
+            {locating ? (
+              <Loader2 className="size-5 animate-spin text-[#8F3A00]" />
+            ) : (
+              <Navigation className="size-5" />
+            )}
+          </button>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => setSatellite((s) => !s)}
+          aria-pressed={satellite}
+          aria-label={satellite ? "Switch to normal map" : "Switch to satellite view"}
+          title={satellite ? "Normal view" : "Satellite view"}
+          className={`flex size-11 items-center justify-center rounded-full shadow-[var(--shadow-float)] ring-1 transition-all duration-200 active:scale-95 ${
+            satellite
+              ? "bg-[#8F3A00] text-white ring-[#8F3A00]"
+              : "bg-white text-[#0F172A] ring-slate-200/80 hover:bg-orange-50/70 hover:text-[#8F3A00]"
+          }`}
+        >
+          {satellite ? <MapIcon className="size-5" /> : <Layers className="size-5" />}
+        </button>
+
+        {onToggleFullMap ? (
+          <button
+            type="button"
+            onClick={onToggleFullMap}
+            aria-pressed={fullMap}
+            aria-label={fullMap ? "Exit full-screen map" : "Full-screen map"}
+            title={fullMap ? "Exit full-screen map" : "Full-screen map"}
+            className={`flex size-11 items-center justify-center rounded-full shadow-[var(--shadow-float)] ring-1 transition-all duration-200 active:scale-95 ${
+              fullMap
+                ? "bg-[#8F3A00] text-white ring-[#8F3A00]"
+                : "bg-white text-[#0F172A] ring-slate-200/80 hover:bg-orange-50/70 hover:text-[#8F3A00]"
+            }`}
+          >
+            {fullMap ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </button>
+        ) : null}
+      </div>
+
+      {/* Legacy standalone Satellite pill only when not using floating controls */}
+      {!isControlledSatellite && !onLocateMe && !onToggleFullMap ? (
         <button
           type="button"
           onClick={() => setSatellite((s) => !s)}
@@ -353,26 +629,96 @@ export function MapView({
           {satellite ? "Normal" : "Satellite"}
         </button>
       ) : null}
-      {legend.length ? (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-xl border border-border bg-card/90 p-2 text-[11px] shadow-[var(--shadow-card)] backdrop-blur">
-          <p className="mb-1 font-semibold text-card-foreground">Map legend</p>
+
+      {/* Floating Place Preview Card when tapping a marker */}
+      {previewPlace ? (
+        <div className="ns-animate-pop pointer-events-auto absolute bottom-6 left-3 right-16 z-30 max-w-sm rounded-2xl border border-slate-200/90 bg-white/98 p-3 shadow-[0_18px_40px_-10px_rgba(15,23,42,0.28)] backdrop-blur">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="inline-block size-2.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      MARKER_STYLE[previewPlace.kind ?? ""]?.color ?? MARKER_STYLE.main.color,
+                  }}
+                />
+                <h4 className="truncate text-sm font-bold text-[#0F172A]">{previewPlace.name}</h4>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-slate-500">{previewPlace.address}</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
+                {previewDistance != null ? (
+                  <span className="inline-flex items-center gap-1 text-[#8F3A00]">
+                    <MapPin className="size-3" />
+                    {previewDistance.toFixed(1)} km away
+                  </span>
+                ) : null}
+                {typeof previewPlace.rating === "number" && previewPlace.rating > 0 ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                    <Star className="size-3 fill-amber-400 text-amber-400" />
+                    {previewPlace.rating.toFixed(1)}
+                  </span>
+                ) : null}
+                {previewPlace.primaryType ? (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    {previewPlace.primaryType}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {onToggleFavorite ? (
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(previewPlace)}
+                  aria-label="Toggle favourite"
+                  className="flex size-7 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition hover:bg-orange-50 active:scale-90"
+                >
+                  <Heart
+                    className={`size-3.5 ${
+                      previewFav ? "fill-[#FF4D4F] text-[#FF4D4F]" : "text-slate-500"
+                    }`}
+                  />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setPreviewPlace(null)}
+                aria-label="Close preview"
+                className="flex size-7 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const target = previewPlace;
+              setPreviewPlace(null);
+              markerClickRef.current?.(target);
+            }}
+            className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#8F3A00] px-3 py-2 text-xs font-bold text-white transition hover:brightness-110 active:scale-[0.98]"
+          >
+            <span>View Details</span>
+            <ArrowRight className="size-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Compact Map Legend (hidden while preview card is open) */}
+      {legend.length && !previewPlace ? (
+        <div className="pointer-events-none absolute bottom-4 left-3 z-10 hidden rounded-2xl border border-slate-200/80 bg-white/92 p-2.5 text-[11px] shadow-[var(--shadow-card)] backdrop-blur sm:block">
+          <p className="mb-1.5 font-bold text-[#0F172A]">Map legend</p>
           <ul className="space-y-1">
-            <li className="flex items-center gap-2">
-              <span
-                className="inline-block size-2.5 rounded-full ring-2 ring-background"
-                style={{ backgroundColor: MARKER_STYLE.main.color }}
-              />
-              <span className="text-muted-foreground">Selected place</span>
-            </li>
             {legend.map((k) => (
               <li key={k} className="flex items-center gap-2">
                 <span
-                  className="inline-flex size-3.5 items-center justify-center rounded-full text-[8px] font-bold text-white ring-2 ring-background"
+                  className="inline-block size-2.5 rounded-full ring-2 ring-white"
                   style={{ backgroundColor: MARKER_STYLE[k].color }}
-                >
-                  {MARKER_STYLE[k].glyph}
-                </span>
-                <span className="text-muted-foreground">{MARKER_STYLE[k].label}</span>
+                />
+                <span className="font-medium text-slate-600">{MARKER_STYLE[k].label}</span>
               </li>
             ))}
           </ul>

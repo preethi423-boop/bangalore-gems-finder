@@ -17,6 +17,9 @@ type Props = {
   onStartPlan: (item: SavedTourPlanRecord) => void;
   onDeletePlan: (id: string) => void;
   variant?: "pill" | "card";
+  controlledOpen?: boolean;
+  onControlledOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 };
 
 export function SavedTourPlansSheet({
@@ -25,12 +28,20 @@ export function SavedTourPlansSheet({
   onStartPlan,
   onDeletePlan,
   variant = "card",
+  controlledOpen,
+  onControlledOpenChange,
+  hideTrigger = false,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = typeof controlledOpen === "boolean" ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (typeof controlledOpen === "boolean") onControlledOpenChange?.(next);
+    else setInternalOpen(next);
+  };
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
+      {!hideTrigger ? <SheetTrigger asChild>
         {variant === "pill" ? (
           <button
             type="button"
@@ -70,7 +81,7 @@ export function SavedTourPlansSheet({
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </button>
         )}
-      </SheetTrigger>
+      </SheetTrigger> : null}
       <SheetContent side="right" className="w-[88vw] max-w-md overflow-y-auto">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2 text-base">
