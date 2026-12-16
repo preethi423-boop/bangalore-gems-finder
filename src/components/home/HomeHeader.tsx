@@ -13,25 +13,14 @@ import { LANGUAGES, type HomeCopy, type LanguageCode, type LanguageOption } from
 export function NammaSpotLogo({ className = "size-10 sm:size-12" }: { className?: string }) {
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center rounded-full bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.22)] ring-1 ring-white/80 ${className}`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.22)] ring-1 ring-white/80 ${className}`}
       aria-label="Namma Spot — Godinexus.com"
     >
-      <svg viewBox="0 0 64 64" className="h-[78%] w-[78%]" aria-hidden="true">
-        {/* Folded colorful map base */}
-        <path
-          d="M12 42 L24 36 L38 44 L52 37 C53 45 45 53 32 54 C19 53 11 46 12 42 Z"
-          fill="#22A7F0"
-        />
-        <path d="M12 42 L25 34 L34 42 L20 49 C15 47 12.5 44.5 12 42 Z" fill="#F5B700" />
-        <path d="M32 42 L44 35 L52 38 C51 44 46 49 38 52 L32 42 Z" fill="#27AE60" />
-        <path d="M22 48 L33 41 L43 50 C36 53 28 53 22 48 Z" fill="#0EA5E9" />
-        {/* Red location pin */}
-        <path
-          d="M32 10 C23.7 10 17 16.5 17 24.6 C17 34.4 29.8 43.2 31.1 44.1 C31.6 44.5 32.4 44.5 32.9 44.1 C34.2 43.2 47 34.4 47 24.6 C47 16.5 40.3 10 32 10 Z"
-          fill="#EF3E36"
-        />
-        <circle cx="32" cy="24.2" r="6.2" fill="#FFFFFF" />
-      </svg>
+      <img
+        src="/favicon.png"
+        alt="Namma Spot"
+        className="h-full w-full object-cover"
+      />
     </div>
   );
 }
@@ -78,7 +67,7 @@ export function HomeHeader({
             {t.heading}
           </h1>
           {!compact ? (
-            <p className="mt-0.5 truncate text-[11px] font-medium leading-tight text-[#475569] sm:text-[12.5px]">
+            <p className="mt-0.5 line-clamp-2 text-[10.5px] font-medium leading-snug text-[#475569] sm:text-[12.5px]">
               {t.subtitle}
             </p>
           ) : null}
