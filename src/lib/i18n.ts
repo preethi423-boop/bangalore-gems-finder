@@ -64,7 +64,7 @@ const DICTIONARY: Record<LanguageCode, HomeCopy> = {
   en: {
     greeting: "Hello!",
     heading: "Explore Your City",
-    subtitle: "Discover amazing places around you",
+    subtitle: "Discover more, travel better. Every journey starts with Namma-Spot",
     searchPlaceholder: "Search a place or nearby places...",
     go: "Go",
     recentSearches: "Recent searches",
