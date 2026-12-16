@@ -447,9 +447,9 @@ function Index() {
   }, [details, favVersion]);
 
   const SHEET_H: Record<"peek" | "half" | "full", string> = {
-    peek: "16vh",
-    half: "46vh",
-    full: "85vh",
+    peek: "14dvh",
+    half: "38dvh",
+    full: "76dvh",
   };
 
   const endDrag = (endY: number) => {
@@ -2526,20 +2526,29 @@ function Index() {
   const discoverySheetBody = (forceGrid: boolean) => (
     <>
       {depth > 0 || (details && details.id !== CURRENT_LOCATION_ID) || route ? (
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
           {depth > 0 ? (
-            <Button size="sm" variant="ghost" onClick={() => window.history.back()}>
-              <ArrowLeft className="size-4" />
+            <button
+              type="button"
+              onClick={() => window.history.back()}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <ArrowLeft className="size-3.5" />
               Back
-            </Button>
+            </button>
           ) : (
             <span />
           )}
           {(details && details.id !== CURRENT_LOCATION_ID) || route ? (
-            <Button size="sm" variant="ghost" onClick={clearSelection} aria-label="Close details">
-              <X className="size-4" />
+            <button
+              type="button"
+              onClick={clearSelection}
+              aria-label="Close details"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <X className="size-3.5" />
               Close
-            </Button>
+            </button>
           ) : null}
         </div>
       ) : null}
@@ -2599,25 +2608,42 @@ function Index() {
         </div>
       ) : (
         <>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-[16px] font-extrabold leading-snug text-[#0F172A] sm:text-lg">
+                {details.name}
+              </h2>
+              <p className="mt-0.5 line-clamp-1 text-[11.5px] text-slate-500 sm:text-xs">
+                {details.address}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+              <Stars rating={details.rating} />
+              {details.ratingCount ? (
+                <span className="hidden text-[11px] text-slate-400 sm:inline">
+                  ({details.ratingCount.toLocaleString("en-IN")})
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Single clean horizontally-scrollable action strip on mobile, wraps cleanly on desktop */}
+          <div className="ns-no-scrollbar -mx-1 mt-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-1 lg:flex-wrap">
             <Button
               size="sm"
-              variant="outline"
-              className="rounded-full"
-              onClick={() => {
-                if (!requireSearchAccess(details.id)) return;
-                setNearby([]);
-                selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current });
-              }}
-              disabled={selectMutation.isPending}
+              variant="default"
+              className="h-7 shrink-0 gap-1 rounded-full bg-[#8F3A00] px-3 text-[11.5px] font-semibold hover:bg-[#7A3100]"
+              onClick={() =>
+                openGoogleMapsDirections({ lat: details.lat, lng: details.lng }, routeWaypoints)
+              }
             >
-              <RefreshCw className="size-3.5" />
-              Refresh
+              <Play className="size-3" />
+              Start
             </Button>
             <Button
               size="sm"
               variant="secondary"
-              className="gap-1.5 rounded-full"
+              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
               onClick={() => {
                 closeSearchResults();
                 routeMutation.mutate({ lat: details.lat, lng: details.lng });
@@ -2625,27 +2651,16 @@ function Index() {
               disabled={routeMutation.isPending || evRouteMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending}
             >
               {routeMutation.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3 animate-spin" />
               ) : (
-                <Navigation className="size-3.5" />
+                <Navigation className="size-3" />
               )}
-              Route from my location
-            </Button>
-            <Button
-              size="sm"
-              variant="default"
-              className="gap-1.5 rounded-full bg-[#8F3A00] hover:bg-[#7A3100]"
-              onClick={() =>
-                openGoogleMapsDirections({ lat: details.lat, lng: details.lng }, routeWaypoints)
-              }
-            >
-              <Play className="size-3.5" />
-              Start
+              Route
             </Button>
             <Button
               size="sm"
               variant={route?.evStation ? "default" : "outline"}
-              className="gap-1.5 rounded-full"
+              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
               aria-pressed={Boolean(route?.evStation)}
               onClick={() => {
                 closeSearchResults();
@@ -2653,13 +2668,13 @@ function Index() {
               }}
               disabled={evRouteMutation.isPending || routeMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending || selectMutation.isPending}
             >
-              {evRouteMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-              Find route with EV
+              {evRouteMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : <Zap className="size-3" />}
+              EV Route
             </Button>
             <Button
               size="sm"
               variant={tourPanelOpen || tourPlan ? "default" : "outline"}
-              className="gap-1.5 rounded-full"
+              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
               aria-pressed={Boolean(tourPanelOpen || tourPlan)}
               onClick={() => {
                 closeSearchResults();
@@ -2675,16 +2690,16 @@ function Index() {
               }
             >
               {planTourMutation.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3 animate-spin" />
               ) : (
-                <Compass className="size-3.5" />
+                <Compass className="size-3" />
               )}
-              Plan my tour
+              Plan tour
             </Button>
             <Button
               size="sm"
               variant={planRouteOn ? "default" : "outline"}
-              className="gap-1.5 rounded-full"
+              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
               aria-pressed={planRouteOn}
               onClick={() => {
                 closeSearchResults();
@@ -2693,16 +2708,16 @@ function Index() {
               disabled={planRouteMutation.isPending || evRouteMutation.isPending || routeMutation.isPending || planTourMutation.isPending}
             >
               {planRouteMutation.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3 animate-spin" />
               ) : (
-                <RouteIcon className="size-3.5" />
+                <RouteIcon className="size-3" />
               )}
-              Plan full route
+              Full route
             </Button>
             <Button
               size="sm"
               variant={routePlaces.some((x) => x.id === details.id) ? "default" : "outline"}
-              className="gap-1.5 rounded-full"
+              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
               aria-pressed={routePlaces.some((x) => x.id === details.id)}
               onClick={() =>
                 routePlaces.some((x) => x.id === details.id)
@@ -2711,40 +2726,38 @@ function Index() {
               }
             >
               {routePlaces.some((x) => x.id === details.id) ? (
-                <X className="size-3.5" />
+                <X className="size-3" />
               ) : (
-                <Plus className="size-3.5" />
+                <Plus className="size-3" />
               )}
-              {routePlaces.some((x) => x.id === details.id) ? "In route" : "Add to route"}
+              {routePlaces.some((x) => x.id === details.id) ? "In route" : "Add"}
             </Button>
             <Button
               size="sm"
               variant={saved ? "default" : "outline"}
-              className="gap-1.5 rounded-full"
+              className="h-7 shrink-0 gap-1 rounded-full px-3 text-[11.5px] font-semibold"
               aria-pressed={saved}
               onClick={() => {
                 toggleFavorite(details);
                 setFavVersion((v) => v + 1);
               }}
             >
-              <Heart className={`size-3.5 ${saved ? "fill-current" : ""}`} />
+              <Heart className={`size-3 ${saved ? "fill-current" : ""}`} />
               {saved ? "Saved" : "Save"}
             </Button>
-          </div>
-
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-lg font-bold leading-tight text-[#0F172A]">{details.name}</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">{details.address}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Stars rating={details.rating} />
-              {details.ratingCount ? (
-                <span className="text-xs text-muted-foreground">
-                  {details.ratingCount.toLocaleString("en-IN")} ratings
-                </span>
-              ) : null}
-            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 gap-1 rounded-full px-2.5 text-[11.5px]"
+              onClick={() => {
+                if (!requireSearchAccess(details.id)) return;
+                setNearby([]);
+                selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current });
+              }}
+              disabled={selectMutation.isPending}
+            >
+              <RefreshCw className="size-3" />
+            </Button>
           </div>
 
           {details.summary ? (
@@ -2961,7 +2974,7 @@ function Index() {
       >
         <div
           ref={searchContainerRef}
-          className="mx-auto w-full max-w-7xl px-3.5 pb-2.5 pt-2.5 sm:px-5 sm:pb-3 sm:pt-3"
+          className="mx-auto w-full max-w-7xl px-3 pb-2 pt-2 sm:px-5 sm:pb-3 sm:pt-3"
         >
           <HomeHeader
             lang={lang}
@@ -2973,7 +2986,7 @@ function Index() {
             hasKey={Boolean(userKey)}
           />
 
-          <div className="mt-3">
+          <div className="mt-2 sm:mt-3">
             <SearchBar
               query={query}
               onQueryChange={(val) => {
@@ -3020,7 +3033,7 @@ function Index() {
 
           {routeStopsBar}
 
-          <div className="mt-2.5">
+          <div className="mt-2 sm:mt-2.5">
             <CategoryChips
               activeCategory={activeCategory}
               onSelectCategory={handleSelectCategory}
@@ -3082,7 +3095,7 @@ function Index() {
             onToggleFavorite={handleToggleFavoriteItem}
             enablePreviewCard
             floatingControlsClassName={
-              fullMap ? "right-3.5 bottom-8" : "right-3.5 bottom-[46vh] md:bottom-6"
+              fullMap ? "right-3 top-3 lg:top-auto lg:bottom-8" : "right-3 top-3 lg:top-auto lg:bottom-6"
             }
           />
         </div>
@@ -3099,7 +3112,7 @@ function Index() {
         {/* Mobile & Tablet Expandable Bottom Sheet */}
         <section
           style={{ height: fullMap ? "0px" : SHEET_H[sheet] }}
-          className={`fixed inset-x-0 bottom-[60px] z-20 flex flex-col overflow-hidden rounded-t-3xl border-t border-slate-200/90 bg-white shadow-[var(--shadow-sheet)] transition-[height,opacity] duration-300 ease-out md:bottom-0 lg:hidden ${
+          className={`fixed inset-x-0 bottom-[54px] z-20 flex flex-col overflow-hidden rounded-t-3xl border-t border-slate-200/90 bg-white shadow-[var(--shadow-sheet)] transition-[height,opacity] duration-300 ease-out md:bottom-0 lg:hidden ${
             fullMap ? "pointer-events-none border-0 opacity-0" : "opacity-100"
           }`}
         >
@@ -3115,12 +3128,12 @@ function Index() {
             onClick={() =>
               setSheet(sheet === "full" ? "peek" : sheet === "half" ? "full" : "half")
             }
-            className="flex shrink-0 cursor-grab touch-none items-center justify-center py-2.5 active:cursor-grabbing"
+            className="flex shrink-0 cursor-grab touch-none items-center justify-center py-2 active:cursor-grabbing"
           >
             <div className="h-1.5 w-11 rounded-full bg-slate-300/90" />
           </div>
 
-          <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-4 pb-6">
+          <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-3.5 pb-4 sm:px-4 sm:pb-6">
             {discoverySheetBody(false)}
           </div>
         </section>
