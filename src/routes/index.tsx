@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   MapPin,
@@ -57,7 +57,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { activeUserKey, getUserKey, isMapsKeyRejected } from "@/lib/user-key";
-import { isFavorite, toggleFavorite } from "@/lib/favorites";
+import { getFavorites, isFavorite, toggleFavorite } from "@/lib/favorites";
 import { useAuth } from "@/hooks/useAuth";
 import { explorationSignal } from "@/lib/access-session";
 import {
@@ -105,6 +105,20 @@ import {
   consumeSeasonalTourAction,
   type SeasonalTourPlan,
 } from "@/lib/seasonal-tours";
+import { useLanguage } from "@/lib/i18n";
+import {
+  addRecentSearch,
+  clearRecentSearches,
+  getRecentSearches,
+  removeRecentSearch,
+  type RecentSearchItem,
+} from "@/lib/recent-searches";
+import { HomeHeader } from "@/components/home/HomeHeader";
+import { SearchBar } from "@/components/home/SearchBar";
+import { CategoryChips, type HomeCategoryId } from "@/components/home/CategoryChips";
+import { NearbyPicksSection, type NearbyPickItem } from "@/components/home/NearbyPicksSection";
+import { SavedTravelPlansBanner } from "@/components/home/SavedTravelPlansBanner";
+import { BottomNav, type BottomNavTab } from "@/components/home/BottomNav";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -417,6 +431,16 @@ function Index() {
   const snapshot = useRef<MapSnapshot | null>(null);
   const dragStart = useRef<{ y: number; snap: typeof sheet } | null>(null);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const { lang, setLang, option: langOption, t } = useLanguage();
+  const [activeCategory, setActiveCategory] = useState<HomeCategoryId>("nearme");
+  const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>(() => getRecentSearches());
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [seeAllNearby, setSeeAllNearby] = useState(false);
+  const [favoritesOpen, setFavoritesOpen] = useState(false);
+  const [savedPlansOpen, setSavedPlansOpen] = useState(false);
+  const [activeNavTab, setActiveNavTab] = useState<BottomNavTab>("home");
 
   useEffect(() => {
     setSaved(details ? isFavorite(details.id) : false);
@@ -1353,6 +1377,7 @@ function Index() {
     closeSuggestions();
     setSuggestions([]);
     setQuery(value);
+    setRecentSearches(addRecentSearch(value));
     setShowResults(false);
     setResults([]);
     setResultDistances({});
@@ -1418,6 +1443,7 @@ function Index() {
     (suggestion: PlaceSuggestion) => {
       suppressSuggestionsRef.current = true;
       setQuery(suggestion.mainText);
+      setRecentSearches(addRecentSearch(suggestion.mainText, suggestion.placeId));
       closeSuggestions();
       setSuggestions([]);
       selectById(suggestion.placeId);
@@ -1427,8 +1453,10 @@ function Index() {
 
   const loadCurrentLocation = useCallback(
     async (range: number, silent = false) => {
+      setLocating(true);
       try {
         const loc = await getMyLocation();
+        setUserLocation(loc);
         const version = ++requestVersion.current;
         const currentPlace: PlaceLite = {
           id: CURRENT_LOCATION_ID,
@@ -1451,6 +1479,8 @@ function Index() {
         if (!silent) {
           setError("Location permission is needed to load nearby places around you.");
         }
+      } finally {
+        setLocating(false);
       }
     },
     [selectMutation],
@@ -2306,727 +2336,823 @@ function Index() {
     </div>
   ) : null;
 
+  const favoriteItems = useMemo(() => {
+    void favVersion;
+    return getFavorites();
+  }, [favVersion]);
 
-  return (
-    <main className="relative flex h-screen w-full flex-col overflow-hidden bg-background">
-      <div className="absolute inset-0">
-        <MapView
-          center={center}
-          main={details}
-          markers={markers}
-          canSearch={Boolean(session) ? canSearch : true}
-          onBlockedMapClick={() => {
-            requireSearchAccess();
-          }}
-          onMarkerClick={select}
-          onPoiSelect={selectById}
-          routePolyline={route?.polyline ?? null}
-          threeD={Boolean(details)}
-          satellite={satellite}
-          onSatelliteChange={setSatellite}
-        />
-      </div>
+  const favoriteIds = useMemo(
+    () => new Set(favoriteItems.map((f) => f.id)),
+    [favoriteItems],
+  );
 
-      <header className="pointer-events-none relative z-10 px-3 pt-2.5 sm:px-4 sm:pt-3">
-        <div ref={searchContainerRef} className="mx-auto w-full max-w-2xl">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h1
-              className={`min-w-0 truncate px-1 text-xs font-semibold tracking-wide text-foreground drop-shadow sm:text-sm ${
-                fullMap ? "invisible" : ""
-              }`}
+  const routePlaceIds = useMemo(
+    () => new Set(routePlaces.map((p) => p.id)),
+    [routePlaces],
+  );
+
+  const CATEGORY_GROUP_KEYS: Record<HomeCategoryId, string[] | null> = {
+    nearme: null,
+    favourites: null,
+    food: ["streetfood", "cafes"],
+    hotels: ["stays"],
+    shopping: ["shopping"],
+    parking: ["parking"],
+    ev: ["evcar", "evbike"],
+    sights: ["sights"],
+  };
+
+  const CATEGORY_SEARCH_QUERY: Partial<Record<HomeCategoryId, string>> = {
+    food: "restaurants and street food",
+    hotels: "hotels and resorts",
+    shopping: "shopping malls and markets",
+    parking: "parking lot",
+    ev: "EV charging station",
+    sights: "tourist attractions and landmarks",
+  };
+
+  const CATEGORY_LABEL_MAP: Record<HomeCategoryId, string | undefined> = {
+    nearme: undefined,
+    favourites: t.catFavourites,
+    food: t.catFood,
+    hotels: t.catHotels,
+    shopping: t.catShopping,
+    parking: t.catParking,
+    ev: t.catEvCharging,
+    sights: t.catMustSee,
+  };
+
+  const filteredMarkers: MapMarker[] = useMemo(() => {
+    if (tourMarkers.length || routeEvStations.length) return markers;
+    if (activeCategory === "favourites") {
+      return favoriteItems.map((f) => ({ ...f, kind: "sights" }));
+    }
+    const allowed = CATEGORY_GROUP_KEYS[activeCategory];
+    if (!allowed) return markers;
+    const filtered = markers.filter((m) => m.kind && allowed.includes(m.kind));
+    return filtered.length > 0 ? filtered : markers;
+  }, [markers, tourMarkers.length, routeEvStations.length, activeCategory, favoriteItems]);
+
+  const nearbyPickItems: NearbyPickItem[] = useMemo(() => {
+    const refOrigin = userLocation ?? center;
+    if (activeCategory === "favourites") {
+      return favoriteItems.map((f) => ({
+        ...f,
+        kind: "sights",
+        categoryLabel: t.catFavourites,
+        distanceKm: distanceKm(refOrigin, f),
+      }));
+    }
+
+    const allowed = CATEGORY_GROUP_KEYS[activeCategory];
+    const fromNearby: NearbyPickItem[] = [];
+    const seen = new Set<string>();
+
+    // Prioritize scenic & popular categories first for "Near me"
+    const priorityOrder = ["sights", "streetfood", "cafes", "shopping", "stays", "parking", "evcar", "evbike"];
+    const orderedGroups = [...nearby].sort((a, b) => {
+      const ia = priorityOrder.indexOf(a.key);
+      const ib = priorityOrder.indexOf(b.key);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+    for (const group of orderedGroups) {
+      if (allowed && !allowed.includes(group.key)) continue;
+      for (const place of group.places) {
+        if (seen.has(place.id)) continue;
+        seen.add(place.id);
+        fromNearby.push({
+          ...place,
+          kind: group.key,
+          categoryLabel: place.primaryType || group.label,
+          distanceKm: distanceKm(refOrigin, place),
+        });
+      }
+    }
+
+    if (fromNearby.length > 0) {
+      return fromNearby.sort((a, b) => {
+        const scoreA = (a.rating ?? 3.8) - (a.distanceKm ?? 5) * 0.08;
+        const scoreB = (b.rating ?? 3.8) - (b.distanceKm ?? 5) * 0.08;
+        return scoreB - scoreA;
+      });
+    }
+
+    // Fallback to live search results so category clicks & searches immediately populate Nearby Picks
+    if (results.length > 0) {
+      const inferredKind = inferMarkerKind(query);
+      return results.map((place) => ({
+        ...place,
+        kind: inferredKind,
+        categoryLabel: place.primaryType || CATEGORY_LABEL_MAP[activeCategory] || "Place",
+        distanceKm: resultDistances[place.id] ?? distanceKm(refOrigin, place),
+      }));
+    }
+
+    return [];
+  }, [activeCategory, favoriteItems, nearby, results, resultDistances, query, userLocation, center, t.catFavourites]);
+
+  const handleSelectCategory = useCallback(
+    (cat: HomeCategoryId) => {
+      setActiveCategory(cat);
+      setSeeAllNearby(false);
+      if (cat === "favourites") {
+        setFavoritesOpen(true);
+        return;
+      }
+      if (cat === "nearme") {
+        if (session && !canSearch) {
+          requireSearchAccess();
+          return;
+        }
+        setNearMeMode(true);
+        if (nearby.length === 0) {
+          void loadCurrentLocation(rangeKm, false);
+        } else {
+          setSheet("half");
+        }
+        return;
+      }
+      if (session && !canSearch) {
+        requireSearchAccess();
+        return;
+      }
+      const allowed = CATEGORY_GROUP_KEYS[cat];
+      const hasMatchingNearby =
+        allowed != null &&
+        nearby.some((g) => allowed.includes(g.key) && g.places.length > 0);
+      if (hasMatchingNearby) {
+        setSheet("half");
+        return;
+      }
+      const searchTerm = CATEGORY_SEARCH_QUERY[cat];
+      if (searchTerm) {
+        runSearch(searchTerm, rangeKm, true);
+        setSheet("half");
+      }
+    },
+    [session, canSearch, requireSearchAccess, nearby, loadCurrentLocation, rangeKm],
+  );
+
+  const handleToggleFavoriteItem = useCallback((place: PlaceLite) => {
+    toggleFavorite(place);
+    setFavVersion((v) => v + 1);
+  }, []);
+
+  const handleBottomNavSelect = useCallback(
+    (tab: BottomNavTab) => {
+      setActiveNavTab(tab);
+      if (tab === "home") {
+        setFullMap(false);
+        setSheet("half");
+        if (details && details.id !== CURRENT_LOCATION_ID) {
+          clearSelection();
+        }
+      } else if (tab === "explore") {
+        setFullMap(false);
+        setSheet("half");
+        searchInputRef.current?.focus();
+      } else if (tab === "saved") {
+        setFavoritesOpen(true);
+      } else if (tab === "profile") {
+        void navigate({ to: session ? "/account" : "/auth" });
+      }
+    },
+    [details, clearSelection, navigate, session],
+  );
+
+  const isDiscoveryHome = !details || details.id === CURRENT_LOCATION_ID;
+
+  const discoverySheetBody = (forceGrid: boolean) => (
+    <>
+      {depth > 0 || (details && details.id !== CURRENT_LOCATION_ID) || route ? (
+        <div className="mb-2 flex items-center justify-between gap-2">
+          {depth > 0 ? (
+            <Button size="sm" variant="ghost" onClick={() => window.history.back()}>
+              <ArrowLeft className="size-4" />
+              Back
+            </Button>
+          ) : (
+            <span />
+          )}
+          {(details && details.id !== CURRENT_LOCATION_ID) || route ? (
+            <Button size="sm" variant="ghost" onClick={clearSelection} aria-label="Close details">
+              <X className="size-4" />
+              Close
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {tourPanelOpen && details ? (
+        tourPlannerPanel
+      ) : isDiscoveryHome ? (
+        <div className="pb-2">
+          <NearbyPicksSection
+            items={nearbyPickItems}
+            loading={selectMutation.isPending || selectByIdMutation.isPending || searchMutation.isPending}
+            favoriteIds={favoriteIds}
+            onToggleFavorite={handleToggleFavoriteItem}
+            onViewDetails={(item) => select(item)}
+            onDiscoverNearMe={() => {
+              if (!requireSearchAccess()) return;
+              void loadCurrentLocation(rangeKm, false);
+            }}
+            seeAllExpanded={seeAllNearby}
+            onToggleSeeAll={() => {
+              setSeeAllNearby((prev) => {
+                const next = !prev;
+                if (next) setSheet("full");
+                return next;
+              });
+            }}
+            rangeKm={rangeKm}
+            activeCategoryLabel={CATEGORY_LABEL_MAP[activeCategory]}
+            t={t}
+            forceGrid={forceGrid}
+          />
+
+          {routePanel}
+
+          <SavedTravelPlansBanner
+            savedCount={savedTourPlans.length}
+            onOpenMaps={() => {
+              if (savedTourPlans.length > 0) {
+                setSavedPlansOpen(true);
+              } else {
+                openCustomTourBuilder();
+              }
+            }}
+            onOpenSavedPlans={() => setSavedPlansOpen(true)}
+            t={t}
+          />
+        </div>
+      ) : selectMutation.isPending || selectByIdMutation.isPending ? (
+        <div className="space-y-3 py-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-[#8F3A00]" />
+            Gathering parking, hotels &amp; stays, street food and sights…
+          </div>
+          <div className="ns-skeleton h-40 w-full rounded-2xl" />
+          <div className="ns-skeleton h-5 w-2/3 rounded-md" />
+          <div className="ns-skeleton h-4 w-1/2 rounded-md" />
+        </div>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-full"
+              onClick={() => {
+                if (!requireSearchAccess(details.id)) return;
+                setNearby([]);
+                selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current });
+              }}
+              disabled={selectMutation.isPending}
             >
-              Namma Spot · Across India
-            </h1>
-            <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSatellite((s) => !s)}
-                aria-pressed={satellite}
-                title={satellite ? "Switch to normal map" : "Switch to satellite view"}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-card/95 px-2 py-1 text-[11px] font-medium text-card-foreground shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
-              >
-                {satellite ? <MapIcon className="size-3.5" /> : <Satellite className="size-3.5" />}
-                {satellite ? "Normal" : "Satellite"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setFullMap((v) => !v)}
-                aria-label={fullMap ? "Exit full-screen map" : "Full-screen map"}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-card/95 px-2 py-1 text-[11px] font-medium shadow-[var(--shadow-card)] backdrop-blur transition hover:border-primary/50 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
-              >
-                {fullMap ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-                {fullMap ? "Show details" : "Full map"}
-              </button>
+              <RefreshCw className="size-3.5" />
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="gap-1.5 rounded-full"
+              onClick={() => {
+                closeSearchResults();
+                routeMutation.mutate({ lat: details.lat, lng: details.lng });
+              }}
+              disabled={routeMutation.isPending || evRouteMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending}
+            >
+              {routeMutation.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Navigation className="size-3.5" />
+              )}
+              Route from my location
+            </Button>
+            <Button
+              size="sm"
+              variant="default"
+              className="gap-1.5 rounded-full bg-[#8F3A00] hover:bg-[#7A3100]"
+              onClick={() =>
+                openGoogleMapsDirections({ lat: details.lat, lng: details.lng }, routeWaypoints)
+              }
+            >
+              <Play className="size-3.5" />
+              Start
+            </Button>
+            <Button
+              size="sm"
+              variant={route?.evStation ? "default" : "outline"}
+              className="gap-1.5 rounded-full"
+              aria-pressed={Boolean(route?.evStation)}
+              onClick={() => {
+                closeSearchResults();
+                evRouteMutation.mutate(details);
+              }}
+              disabled={evRouteMutation.isPending || routeMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending || selectMutation.isPending}
+            >
+              {evRouteMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+              Find route with EV
+            </Button>
+            <Button
+              size="sm"
+              variant={tourPanelOpen || tourPlan ? "default" : "outline"}
+              className="gap-1.5 rounded-full"
+              aria-pressed={Boolean(tourPanelOpen || tourPlan)}
+              onClick={() => {
+                closeSearchResults();
+                setTourPanelOpen(true);
+                setSheet("full");
+              }}
+              disabled={
+                planTourMutation.isPending ||
+                planRouteMutation.isPending ||
+                evRouteMutation.isPending ||
+                routeMutation.isPending ||
+                selectMutation.isPending
+              }
+            >
+              {planTourMutation.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Compass className="size-3.5" />
+              )}
+              Plan my tour
+            </Button>
+            <Button
+              size="sm"
+              variant={planRouteOn ? "default" : "outline"}
+              className="gap-1.5 rounded-full"
+              aria-pressed={planRouteOn}
+              onClick={() => {
+                closeSearchResults();
+                planRouteMutation.mutate(details);
+              }}
+              disabled={planRouteMutation.isPending || evRouteMutation.isPending || routeMutation.isPending || planTourMutation.isPending}
+            >
+              {planRouteMutation.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RouteIcon className="size-3.5" />
+              )}
+              Plan full route
+            </Button>
+            <Button
+              size="sm"
+              variant={routePlaces.some((x) => x.id === details.id) ? "default" : "outline"}
+              className="gap-1.5 rounded-full"
+              aria-pressed={routePlaces.some((x) => x.id === details.id)}
+              onClick={() =>
+                routePlaces.some((x) => x.id === details.id)
+                  ? removeFromRoute(details.id)
+                  : addToRoute(details)
+              }
+            >
+              {routePlaces.some((x) => x.id === details.id) ? (
+                <X className="size-3.5" />
+              ) : (
+                <Plus className="size-3.5" />
+              )}
+              {routePlaces.some((x) => x.id === details.id) ? "In route" : "Add to route"}
+            </Button>
+            <Button
+              size="sm"
+              variant={saved ? "default" : "outline"}
+              className="gap-1.5 rounded-full"
+              aria-pressed={saved}
+              onClick={() => {
+                toggleFavorite(details);
+                setFavVersion((v) => v + 1);
+              }}
+            >
+              <Heart className={`size-3.5 ${saved ? "fill-current" : ""}`} />
+              {saved ? "Saved" : "Save"}
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold leading-tight text-[#0F172A]">{details.name}</h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">{details.address}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Stars rating={details.rating} />
+              {details.ratingCount ? (
+                <span className="text-xs text-muted-foreground">
+                  {details.ratingCount.toLocaleString("en-IN")} ratings
+                </span>
+              ) : null}
             </div>
           </div>
-          <div className={fullMap ? "hidden" : ""}>
-          <div className="pointer-events-auto flex items-center gap-2"><form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (session && !canSearch) {
-                requireSearchAccess();
-                return;
-              }
-              runSearch(query);
-            }}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-4 shadow-[var(--shadow-card)]"
-          >
-            <Search className="size-4 shrink-0 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => {
-                suppressSuggestionsRef.current = false;
-                setQuery(e.target.value);
-              }}
-              onFocus={() => {
-                if (query.trim().length >= 3 && suggestions.length > 0 && !showResults) {
-                  setShowSuggestions(true);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (!showSuggestions || suggestions.length === 0) return;
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setActiveSuggestionIndex((prev) => (prev + 1) % suggestions.length);
-                } else if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setActiveSuggestionIndex((prev) =>
-                    prev <= 0 ? suggestions.length - 1 : prev - 1,
-                  );
-                } else if (e.key === "Enter" && activeSuggestionIndex >= 0) {
-                  e.preventDefault();
-                  const chosen = suggestions[activeSuggestionIndex];
-                  if (chosen) handleSelectSuggestion(chosen);
-                }
-              }}
-              autoComplete="off"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={showSuggestions && !showResults && (suggestionsLoading || suggestions.length > 0)}
-              aria-controls="place-search-suggestions"
-              placeholder="Search a place or nearby charging station…"
-              className="h-9 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-              aria-label="Search a place"
-            />
-            <Button type="submit" size="sm" className="rounded-full px-4">
-              {searchMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : "Go"}
-            </Button>
-          </form><AccountMenu signedIn={Boolean(session)} isAdmin={isAdmin} hasKey={Boolean(userKey)} /></div>
 
-          {showSuggestions && !showResults && (suggestionsLoading || suggestions.length > 0) ? (
-            <div
-              id="place-search-suggestions"
-              role="listbox"
-              aria-label="Place suggestions"
-              className="pointer-events-auto mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]"
-            >
-              <div className="flex items-center justify-between border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5">
-                  {suggestionsLoading ? (
-                    <>
-                      <Loader2 className="size-3.5 animate-spin text-primary" />
-                      Finding suggestions…
-                    </>
-                  ) : (
-                    <>Suggestions</>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  onClick={closeSuggestions}
-                  aria-label="Close suggestions"
-                  className="rounded-full p-1 transition hover:bg-secondary hover:text-foreground"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-              {suggestions.length > 0 ? (
-                <ul className="max-h-72 overflow-y-auto">
-                  {suggestions.map((item, idx) => (
-                    <li
-                      key={item.placeId}
-                      role="option"
-                      aria-selected={idx === activeSuggestionIndex}
-                      className={`border-b border-border/60 last:border-0 ${
-                        idx === activeSuggestionIndex ? "bg-secondary" : "hover:bg-secondary"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSelectSuggestion(item)}
-                        className="flex w-full items-start gap-3 px-4 py-2.5 text-left"
-                      >
-                        <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-foreground">
-                            {item.mainText}
-                          </span>
-                          {item.secondaryText ? (
-                            <span className="block truncate text-xs text-muted-foreground">
-                              {item.secondaryText}
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {!suggestionsLoading && query.trim().length >= 3 ? (
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => runSearch(query)}
-                  className="flex w-full items-center gap-2 border-t border-border/60 bg-secondary/40 px-4 py-2.5 text-left text-xs font-medium text-primary transition hover:bg-secondary"
-                >
-                  <Search className="size-3.5 shrink-0" />
-                  <span className="truncate">Search all results for “{query.trim()}”</span>
-                </button>
-              ) : null}
-            </div>
+          {details.summary ? (
+            <p className="mt-2 text-sm text-foreground/90">{details.summary}</p>
           ) : null}
 
-          {routePlaces.length > 0 ? (
-            <div className="pointer-events-auto mt-2 rounded-2xl border border-border bg-card/95 p-2.5 shadow-[var(--shadow-card)] backdrop-blur">
-              <div className="flex items-center justify-between gap-2">
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <ListOrdered className="size-3.5 text-primary" /> Full route · {routePlaces.length}{" "}
-                  {routePlaces.length === 1 ? "place" : "places"}
+          <div className="mt-3 rounded-xl border border-border bg-background p-3">
+            <div className="flex items-start gap-2.5">
+              <CircleParking className="mt-0.5 size-5 shrink-0 text-primary" />
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-sm font-semibold">
+                  {details.parkingStatus === "available" ? (
+                    <CircleCheck className="size-4 text-primary" />
+                  ) : details.parkingStatus === "not_available" ? (
+                    <CircleX className="size-4 text-destructive" />
+                  ) : (
+                    <CircleHelp className="size-4 text-muted-foreground" />
+                  )}
+                  {details.parkingStatus === "available"
+                    ? "Parking available at this place"
+                    : details.parkingStatus === "not_available"
+                      ? "No on-site parking listed"
+                      : "On-site parking information unavailable"}
                 </p>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setRoutePlaces([])}
-                    className="rounded-full px-2 py-1 text-[11px] text-muted-foreground transition hover:text-foreground"
-                  >
-                    Clear
-                  </button>
-                  <Button
-                    size="sm"
-                    className="h-7 rounded-full px-3 text-xs"
-                    onClick={() => {
-                      closeSearchResults();
-                      fullRouteMutation.mutate(routePlaces);
-                    }}
-                    disabled={fullRouteMutation.isPending}
-                  >
-                    {fullRouteMutation.isPending ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <RouteIcon className="size-3.5" />
-                    )}
-                    Plan route
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="h-7 rounded-full px-3 text-xs"
-                    onClick={() => {
-                      const destination = routePlaces[routePlaces.length - 1];
-                      const waypoints = routePlaces.slice(0, -1);
-                      openGoogleMapsDirections(destination, waypoints);
-                    }}
-                  >
-                    <Play className="size-3.5" />
-                    Start
-                  </Button>
+                {details.parkingTypes.length ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {details.parkingTypes.join(" · ")}
+                  </p>
+                ) : details.parkingStatus === "unknown" ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Check the nearby Parking section below for other options.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2 text-xs">
+            {details.primaryType ? <Badge variant="secondary">{details.primaryType}</Badge> : null}
+            {details.wheelchair ? (
+              <Badge variant="secondary" className="gap-1">
+                <Accessibility className="size-3" /> Step-free entry
+              </Badge>
+            ) : null}
+            {details.hours[0] ? <Badge variant="outline">{details.hours[0]}</Badge> : null}
+            {details.phone ? (
+              <a
+                href={`tel:${details.phone}`}
+                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-muted-foreground hover:text-foreground"
+              >
+                <Phone className="size-3" /> {details.phone}
+              </a>
+            ) : null}
+            {details.website ? (
+              <a
+                href={details.website}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-muted-foreground hover:text-foreground"
+              >
+                <Globe className="size-3" /> Website
+              </a>
+            ) : null}
+          </div>
+
+          <PlacePhotos key={details.id} details={details} />
+
+          {routePanel}
+
+          <SharePlaceCard details={details} nearby={nearby} />
+
+          <PromoStrip placeName={details.name} />
+
+          {nearby.map((group) => {
+            const Icon = GROUP_ICON[group.key] ?? MapPin;
+            if (!group.places.length && !group.error && group.key !== "streetfood") return null;
+            return (
+              <div key={group.key} className="mt-5">
+                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                  <Icon className="size-4 text-primary" />
+                  {group.label}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    · {group.places.length} within {rangeKm} km
+                  </span>
+                </h3>
+                {group.error ? (
+                  <p role="alert" className="text-xs text-destructive">{group.error}</p>
+                ) : !group.places.length ? (
+                  <p className="text-xs text-muted-foreground">No street food results found near this place.</p>
+                ) : null}
+                <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
+                  {group.places.map((p) => (
+                    <PlaceCard key={p.id} p={p} onClick={() => select(p)} />
+                  ))}
                 </div>
               </div>
-              <ol className="mt-2 flex flex-wrap gap-1.5">
-                {routePlaces.map((p, i) => (
-                  <li
-                    key={p.id}
-                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary px-2 py-1 text-[11px] text-secondary-foreground"
-                  >
-                    <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                      {i + 1}
-                    </span>
-                    <span className="max-w-36 truncate">{p.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeFromRoute(p.id)}
-                      aria-label={`Remove ${p.name} from route`}
-                      className="shrink-0 rounded-full p-0.5 text-muted-foreground transition hover:text-destructive"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ) : null}
+            );
+          })}
 
-          <div className="pointer-events-auto mt-2 flex flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:shrink-0 [&>button]:whitespace-nowrap [&>button]:px-2 [&>button]:text-[11px] sm:gap-1.5 sm:[&>button]:px-3 sm:[&>button]:text-xs">
-            <FavoritesSheet onOpenPlace={selectById} version={favVersion} />
-            <button
-              type="button"
-              onClick={() => {
-                if (session && !canSearch) {
-                  requireSearchAccess();
-                  return;
-                }
-                const next = !nearMeMode;
-                setNearMeMode(next);
-                if (next && query.trim()) {
-                  runSearch(query, rangeKm, true);
-                }
-              }}
-              aria-pressed={nearMeMode}
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] backdrop-blur transition sm:px-3 sm:text-xs ${
-                nearMeMode
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card/90 text-muted-foreground hover:border-primary/50 hover:text-foreground"
-              }`}
-            >
-              <LocateFixed className="size-3 sm:size-3.5" /> Near me
-            </button>
-            <div
-              role="group"
-              aria-label="Search range"
-              className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-border bg-card/90 px-1 py-0.5 backdrop-blur sm:gap-1 sm:px-1.5 sm:py-1"
-            >
-              <span className="pl-1 pr-0.5 text-[10px] text-muted-foreground sm:text-[11px]">Range</span>
-              {RANGES.map((km) => (
-                <button
-                  key={km}
-                  type="button"
-                  onClick={() => changeRange(km)}
-                  aria-pressed={rangeKm === km}
-                  className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] transition sm:px-2.5 sm:text-xs ${
-                    rangeKm === km
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {km} km
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {error ? (
-            <p className="pointer-events-auto mt-2 inline-flex items-center gap-1.5 rounded-md bg-card/95 px-3 py-1.5 text-xs text-destructive">
-              <AlertTriangle className="size-3.5" /> {error}
-            </p>
-          ) : null}
-
-          {showResults && results.length > 0 ? (
-            <div className="pointer-events-auto mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]">
-              <div className="flex items-center justify-between border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
-                <span>
-                  {results.length} {results.length === 1 ? "result" : "results"}
-                </span>
-                <button
-                  type="button"
-                  onClick={closeSearchResults}
-                  aria-label="Close search results"
-                  className="rounded-full p-1 transition hover:bg-secondary hover:text-foreground"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-              <ul className="max-h-80 overflow-y-auto">
-                {results.map((r) => (
-                  <li
-                    key={r.id}
-                    className="flex items-center gap-2 border-b border-border/60 px-4 py-3 last:border-0 hover:bg-secondary"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeSearchResults();
-                        select(r);
-                      }}
-                      className="flex min-w-0 flex-1 items-start gap-3 text-left"
-                    >
-                      <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{r.name}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {r.address}
-                        </span>
+          {details.reviews.length ? (
+            <div className="mt-5">
+              <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                <Star className="size-4 text-primary" /> What visitors say
+              </h3>
+              <ul className="space-y-2">
+                {details.reviews.map((r, i) => (
+                  <li key={i} className="rounded-xl border border-border bg-background p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium">{r.author}</span>
+                      <span className="flex items-center gap-2">
+                        <Stars rating={r.rating} />
+                        <span className="text-[11px] text-muted-foreground">{r.relative}</span>
                       </span>
-                    </button>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {resultDistances[r.id] != null ? (
-                        <Badge variant="secondary" className="text-[10px]">
-                          {resultDistances[r.id]} km
-                        </Badge>
-                      ) : null}
-                      <Stars rating={r.rating} />
-                      <button
-                        type="button"
-                        aria-label={`Add ${r.name} to full route`}
-                        title="Add to full route"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          addToRoute(r);
-                        }}
-                        className={`rounded-full border p-1.5 transition ${
-                          routePlaces.some((x) => x.id === r.id)
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"
-                        }`}
-                      >
-                        <Plus className="size-3.5" />
-                      </button>
                     </div>
+                    <p className="mt-1 line-clamp-4 text-sm text-muted-foreground">{r.text}</p>
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
-          </div>
-        </div>
-      </header>
 
-      <section
-        style={{ height: fullMap ? "0vh" : SHEET_H[sheet] }}
-        className={`relative z-10 mt-auto flex flex-col overflow-hidden rounded-t-3xl border-t border-border bg-card/95 shadow-[var(--shadow-sheet)] backdrop-blur transition-[height] duration-300 ease-out ${
-          fullMap ? "pointer-events-none border-0 opacity-0" : ""
+          {details.mapsUri ? (
+            <a
+              href={details.mapsUri}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-5 inline-flex text-xs text-muted-foreground underline underline-offset-4"
+            >
+              Open in Google Maps
+            </a>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+
+  const routeStopsBar = routePlaces.length > 0 ? (
+    <div className="pointer-events-auto mt-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 shadow-[var(--shadow-card)] backdrop-blur">
+      <div className="flex items-center justify-between gap-2">
+        <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <ListOrdered className="size-3.5 text-[#8F3A00]" /> Full route · {routePlaces.length}{" "}
+          {routePlaces.length === 1 ? "place" : "places"}
+        </p>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setRoutePlaces([])}
+            className="rounded-full px-2 py-1 text-[11px] text-muted-foreground transition hover:text-foreground"
+          >
+            Clear
+          </button>
+          <Button
+            size="sm"
+            className="h-7 rounded-full bg-[#8F3A00] px-3 text-xs hover:bg-[#7A3100]"
+            onClick={() => {
+              closeSearchResults();
+              fullRouteMutation.mutate(routePlaces);
+            }}
+            disabled={fullRouteMutation.isPending}
+          >
+            {fullRouteMutation.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <RouteIcon className="size-3.5" />
+            )}
+            Plan route
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 rounded-full px-3 text-xs"
+            onClick={() => {
+              const destination = routePlaces[routePlaces.length - 1];
+              const waypoints = routePlaces.slice(0, -1);
+              openGoogleMapsDirections(destination, waypoints);
+            }}
+          >
+            <Play className="size-3.5" />
+            Start
+          </Button>
+        </div>
+      </div>
+      <ol className="mt-2 flex flex-wrap gap-1.5">
+        {routePlaces.map((p, i) => (
+          <li
+            key={p.id}
+            className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary px-2 py-1 text-[11px] text-secondary-foreground"
+          >
+            <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[#8F3A00] text-[10px] font-bold text-white">
+              {i + 1}
+            </span>
+            <span className="max-w-36 truncate">{p.name}</span>
+            <button
+              type="button"
+              onClick={() => removeFromRoute(p.id)}
+              aria-label={`Remove ${p.name} from route`}
+              className="shrink-0 rounded-full p-0.5 text-muted-foreground transition hover:text-destructive"
+            >
+              <X className="size-3" />
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  ) : null;
+
+  return (
+    <main className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#FAF8F5]">
+      {/* Top Hero Header + Search + Categories (hidden when Full Map is active) */}
+      <header
+        className={`ns-hero-sky relative z-20 shrink-0 border-b border-slate-200/70 transition-all duration-300 ${
+          fullMap ? "hidden" : "block"
         }`}
       >
         <div
-          role="button"
-          tabIndex={0}
-          aria-label="Drag to resize the details panel"
-          onPointerDown={(e) => {
-            dragStart.current = { y: e.clientY, snap: sheet };
-          }}
-          onPointerUp={(e) => endDrag(e.clientY)}
-          onClick={() => setSheet(sheet === "full" ? "peek" : sheet === "half" ? "full" : "half")}
-          className="shrink-0 cursor-grab touch-none py-3 active:cursor-grabbing"
+          ref={searchContainerRef}
+          className="mx-auto w-full max-w-7xl px-3.5 pb-2.5 pt-2.5 sm:px-5 sm:pb-3 sm:pt-3"
         >
-          <div className="mx-auto h-1.5 w-12 rounded-full bg-border" />
-        </div>
-        <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-4 pb-8">
+          <HomeHeader
+            lang={lang}
+            langOption={langOption}
+            onLangChange={setLang}
+            t={t}
+            signedIn={Boolean(session)}
+            isAdmin={isAdmin}
+            hasKey={Boolean(userKey)}
+          />
 
-          {depth > 0 || details || route ? (
-            <div className="mb-2 flex items-center justify-between gap-2">
-              {depth > 0 ? (
-                <Button size="sm" variant="ghost" onClick={() => window.history.back()}>
-                  <ArrowLeft className="size-4" />
-                  Back
-                </Button>
-              ) : (
-                <span />
-              )}
-              {details || route ? (
-                <Button size="sm" variant="ghost" onClick={clearSelection} aria-label="Close details">
-                  <X className="size-4" />
-                  Close
-                </Button>
-              ) : null}
+          <div className="mt-3">
+            <SearchBar
+              query={query}
+              onQueryChange={(val) => {
+                suppressSuggestionsRef.current = false;
+                setQuery(val);
+              }}
+              onSubmit={(q) => {
+                if (session && !canSearch) {
+                  requireSearchAccess();
+                  return;
+                }
+                runSearch(q);
+              }}
+              isSearching={searchMutation.isPending}
+              suggestions={suggestions}
+              showSuggestions={showSuggestions}
+              suggestionsLoading={suggestionsLoading}
+              activeSuggestionIndex={activeSuggestionIndex}
+              onActiveSuggestionIndexChange={setActiveSuggestionIndex}
+              onSelectSuggestion={handleSelectSuggestion}
+              onCloseSuggestions={closeSuggestions}
+              results={results}
+              showResults={showResults}
+              resultDistances={resultDistances}
+              routePlaceIds={routePlaceIds}
+              onSelectResult={select}
+              onAddToRoute={addToRoute}
+              onCloseResults={closeSearchResults}
+              recentSearches={recentSearches}
+              onSelectRecent={(item) => {
+                if (item.placeId) {
+                  setQuery(item.query);
+                  selectById(item.placeId);
+                } else {
+                  runSearch(item.query);
+                }
+              }}
+              onRemoveRecent={(q) => setRecentSearches(removeRecentSearch(q))}
+              onClearRecents={() => setRecentSearches(clearRecentSearches())}
+              t={t}
+              inputRef={searchInputRef}
+            />
+          </div>
+
+          {routeStopsBar}
+
+          <div className="mt-2.5">
+            <CategoryChips
+              activeCategory={activeCategory}
+              onSelectCategory={handleSelectCategory}
+              favoritesCount={favoriteItems.length}
+              rangeKm={rangeKm}
+              ranges={RANGES}
+              onChangeRange={changeRange}
+              onOpenCustomTour={openCustomTourBuilder}
+              t={t}
+            />
+          </div>
+
+          {error ? (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/95 px-3 py-1.5 text-xs font-medium text-red-700">
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                {error}
+              </span>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                aria-label="Dismiss error"
+                className="rounded-full p-0.5 hover:bg-red-100"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
           ) : null}
-
-          {selectMutation.isPending || selectByIdMutation.isPending ? (
-            <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> Gathering parking, hotels & stays, street food and sights…
-            </p>
-          ) : !details ? (
-            <div className="py-4">
-              <h2 className="text-base font-semibold">Pick a spot to see the full picture</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Search any place across India — or load nearby parking, hotels & stays, street food,
-                shopping, EV charging, and must-see spots around your current location.
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                className="mt-3 gap-1.5"
-                onClick={() => {
-                  if (!requireSearchAccess()) return;
-                  void loadCurrentLocation(rangeKm, false);
-                }}
-              >
-                <LocateFixed className="size-4" />
-                Show nearby around your location ({rangeKm} km)
-              </Button>
-              {routePanel}
-              <SavedTourPlansSheet
-                plans={savedTourPlans}
-                onLoadPlan={handleLoadSavedTourPlan}
-                onStartPlan={handleStartSavedTourPlan}
-                onDeletePlan={handleDeleteSavedTourPlan}
-              />
-                    </div>
-          ) : tourPanelOpen ? (
-            tourPlannerPanel
-          ) : (
-            <>
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => { if (!requireSearchAccess(details.id)) return; setNearby([]); if (details.id === CURRENT_LOCATION_ID) { void loadCurrentLocation(rangeKm, false); return; } selectMutation.mutate({ place: details, range: rangeKm, version: ++requestVersion.current }); }} disabled={selectMutation.isPending}><RefreshCw className="size-4" />{details.id === CURRENT_LOCATION_ID ? "Refresh location" : "Refresh details"}</Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="gap-1.5"
-                  onClick={() => {
-                    closeSearchResults();
-                    routeMutation.mutate({ lat: details.lat, lng: details.lng });
-                  }}
-                  disabled={routeMutation.isPending || evRouteMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending}
-                >
-                  {routeMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Navigation className="size-4" />
-                  )}
-                  Route from my location
-                </Button>
-                <Button
-                  size="sm"
-                  variant="default"
-                  className="gap-1.5"
-                  onClick={() =>
-                    openGoogleMapsDirections(
-                      { lat: details.lat, lng: details.lng },
-                      routeWaypoints,
-                    )
-                  }
-                >
-                  <Play className="size-4" />
-                  Start
-                </Button>
-                <Button
-                  size="sm"
-                  variant={route?.evStation ? "default" : "outline"}
-                  className="gap-1.5"
-                  aria-pressed={Boolean(route?.evStation)}
-                  onClick={() => {
-                    closeSearchResults();
-                    evRouteMutation.mutate(details);
-                  }}
-                  disabled={evRouteMutation.isPending || routeMutation.isPending || planRouteMutation.isPending || planTourMutation.isPending || selectMutation.isPending}
-                >
-                  {evRouteMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
-                  Find route with EV
-                </Button>
-                <Button
-                  size="sm"
-                  variant={tourPanelOpen || tourPlan ? "default" : "outline"}
-                  className="gap-1.5"
-                  aria-pressed={Boolean(tourPanelOpen || tourPlan)}
-                  onClick={() => {
-                    closeSearchResults();
-                    setTourPanelOpen(true);
-                    setSheet("full");
-                  }}
-                  disabled={
-                    planTourMutation.isPending ||
-                    planRouteMutation.isPending ||
-                    evRouteMutation.isPending ||
-                    routeMutation.isPending ||
-                    selectMutation.isPending
-                  }
-                >
-                  {planTourMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Compass className="size-4" />
-                  )}
-                  Plan my tour
-                </Button>
-                <Button
-                  size="sm"
-                  variant={planRouteOn ? "default" : "outline"}
-                  className="gap-1.5"
-                  aria-pressed={planRouteOn}
-                  onClick={() => {
-                    closeSearchResults();
-                    planRouteMutation.mutate(details);
-                  }}
-                  disabled={planRouteMutation.isPending || evRouteMutation.isPending || routeMutation.isPending || planTourMutation.isPending}
-                >
-                  {planRouteMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <RouteIcon className="size-4" />
-                  )}
-                  Plan full route
-                </Button>
-                <Button
-                  size="sm"
-                  variant={routePlaces.some((x) => x.id === details.id) ? "default" : "outline"}
-                  className="gap-1.5"
-                  aria-pressed={routePlaces.some((x) => x.id === details.id)}
-                  onClick={() =>
-                    routePlaces.some((x) => x.id === details.id)
-                      ? removeFromRoute(details.id)
-                      : addToRoute(details)
-                  }
-                >
-                  {routePlaces.some((x) => x.id === details.id) ? (
-                    <X className="size-4" />
-                  ) : (
-                    <Plus className="size-4" />
-                  )}
-                  {routePlaces.some((x) => x.id === details.id) ? "In route" : "Add to route"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant={saved ? "default" : "outline"}
-                  className="gap-1.5"
-                  aria-pressed={saved}
-                  onClick={() => {
-                    toggleFavorite(details);
-                    setFavVersion((v) => v + 1);
-                  }}
-                >
-                  <Heart className={`size-4 ${saved ? "fill-current" : ""}`} />
-                  {saved ? "Saved" : "Save"}
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-lg font-semibold leading-tight">{details.name}</h2>
-                  <p className="mt-0.5 text-sm text-muted-foreground">{details.address}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Stars rating={details.rating} />
-                  {details.ratingCount ? (
-                    <span className="text-xs text-muted-foreground">
-                      {details.ratingCount.toLocaleString("en-IN")} ratings
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              {details.summary ? (
-                <p className="mt-2 text-sm text-foreground/90">{details.summary}</p>
-              ) : null}
-
-              {details.id !== CURRENT_LOCATION_ID ? (
-              <div className="mt-3 rounded-lg border border-border bg-background p-3">
-                <div className="flex items-start gap-2.5">
-                  <CircleParking className="mt-0.5 size-5 shrink-0 text-primary" />
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      {details.parkingStatus === "available" ? (
-                        <CircleCheck className="size-4 text-primary" />
-                      ) : details.parkingStatus === "not_available" ? (
-                        <CircleX className="size-4 text-destructive" />
-                      ) : (
-                        <CircleHelp className="size-4 text-muted-foreground" />
-                      )}
-                      {details.parkingStatus === "available"
-                        ? "Parking available at this place"
-                        : details.parkingStatus === "not_available"
-                          ? "No on-site parking listed"
-                          : "On-site parking information unavailable"}
-                    </p>
-                    {details.parkingTypes.length ? (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {details.parkingTypes.join(" · ")}
-                      </p>
-                    ) : details.parkingStatus === "unknown" ? (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Check the nearby Parking section below for other options.
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-              ) : null}
-
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                {details.primaryType ? <Badge variant="secondary">{details.primaryType}</Badge> : null}
-                {details.wheelchair ? (
-                  <Badge variant="secondary" className="gap-1">
-                    <Accessibility className="size-3" /> Step-free entry
-                  </Badge>
-                ) : null}
-                {details.hours[0] ? <Badge variant="outline">{details.hours[0]}</Badge> : null}
-                {details.phone ? (
-                  <a
-                    href={`tel:${details.phone}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-muted-foreground hover:text-foreground"
-                  >
-                    <Phone className="size-3" /> {details.phone}
-                  </a>
-                ) : null}
-                {details.website ? (
-                  <a
-                    href={details.website}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-muted-foreground hover:text-foreground"
-                  >
-                    <Globe className="size-3" /> Website
-                  </a>
-                ) : null}
-              </div>
-
-              <PlacePhotos key={details.id} details={details} />
-
-
-
-              {routePanel}
-
-              {details.id !== CURRENT_LOCATION_ID ? <SharePlaceCard details={details} nearby={nearby} /> : null}
-
-              <PromoStrip placeName={details.name} />
-
-              {nearby.map((group) => {
-                const Icon = GROUP_ICON[group.key] ?? MapPin;
-                if (!group.places.length && !group.error && group.key !== "streetfood") return null;
-                return (
-                  <div key={group.key} className="mt-5">
-                    <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                      <Icon className="size-4 text-primary" />
-                      {group.label}
-                      <span className="text-xs font-normal text-muted-foreground">
-                        · {group.places.length} within {rangeKm} km
-                      </span>
-                    </h3>
-                    {group.error ? <p role="alert" className="text-xs text-destructive">{group.error}</p> : !group.places.length ? <p className="text-xs text-muted-foreground">No street food results found near this place.</p> : null}
-                    <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
-                      {group.places.map((p) => (
-                        <PlaceCard key={p.id} p={p} onClick={() => select(p)} />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {details.reviews.length ? (
-                <div className="mt-5">
-                  <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                    <Star className="size-4 text-primary" /> What visitors say
-                  </h3>
-                  <ul className="space-y-2">
-                    {details.reviews.map((r, i) => (
-                      <li key={i} className="rounded-xl border border-border bg-background p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium">{r.author}</span>
-                          <span className="flex items-center gap-2">
-                            <Stars rating={r.rating} />
-                            <span className="text-[11px] text-muted-foreground">{r.relative}</span>
-                          </span>
-                        </div>
-                        <p className="mt-1 line-clamp-4 text-sm text-muted-foreground">{r.text}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {details.mapsUri ? (
-                <a
-                  href={details.mapsUri}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-5 inline-flex text-xs text-muted-foreground underline underline-offset-4"
-                >
-                  Open in Google Maps
-                </a>
-              ) : null}
-            </>
-          )}
         </div>
-      </section>
+      </header>
+
+      {/* Main Content: Responsive Split on Desktop (Map + Side Panel) & Interactive Map + Bottom Sheet on Mobile */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Interactive Map Canvas */}
+        <div className="relative h-full flex-1">
+          <MapView
+            center={center}
+            main={details && details.id !== CURRENT_LOCATION_ID ? details : null}
+            markers={filteredMarkers}
+            canSearch={Boolean(session) ? canSearch : true}
+            onBlockedMapClick={() => {
+              requireSearchAccess();
+            }}
+            onMarkerClick={select}
+            onPoiSelect={selectById}
+            routePolyline={route?.polyline ?? null}
+            threeD={Boolean(details && details.id !== CURRENT_LOCATION_ID)}
+            satellite={satellite}
+            onSatelliteChange={setSatellite}
+            userLocation={userLocation}
+            onLocateMe={() => {
+              if (!requireSearchAccess()) return;
+              void loadCurrentLocation(rangeKm, false);
+            }}
+            locating={locating}
+            fullMap={fullMap}
+            onToggleFullMap={() => setFullMap((v) => !v)}
+            favoriteIds={favoriteIds}
+            onToggleFavorite={handleToggleFavoriteItem}
+            enablePreviewCard
+            floatingControlsClassName={
+              fullMap ? "right-3.5 bottom-8" : "right-3.5 bottom-[46vh] md:bottom-6"
+            }
+          />
+        </div>
+
+        {/* Desktop Right Panel (Balanced Side Panel for Nearby Picks / Place Details) */}
+        {!fullMap ? (
+          <aside className="hidden h-full w-[420px] shrink-0 flex-col border-l border-slate-200/80 bg-white shadow-[-8px_0_30px_-18px_rgba(15,23,42,0.14)] lg:flex xl:w-[460px]">
+            <div className="flex-1 overflow-y-auto px-5 py-4">
+              {discoverySheetBody(true)}
+            </div>
+          </aside>
+        ) : null}
+
+        {/* Mobile & Tablet Expandable Bottom Sheet */}
+        <section
+          style={{ height: fullMap ? "0px" : SHEET_H[sheet] }}
+          className={`fixed inset-x-0 bottom-[60px] z-20 flex flex-col overflow-hidden rounded-t-3xl border-t border-slate-200/90 bg-white shadow-[var(--shadow-sheet)] transition-[height,opacity] duration-300 ease-out md:bottom-0 lg:hidden ${
+            fullMap ? "pointer-events-none border-0 opacity-0" : "opacity-100"
+          }`}
+        >
+          {/* Draggable Sheet Handle */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Drag or tap to resize Nearby Picks panel"
+            onPointerDown={(e) => {
+              dragStart.current = { y: e.clientY, snap: sheet };
+            }}
+            onPointerUp={(e) => endDrag(e.clientY)}
+            onClick={() =>
+              setSheet(sheet === "full" ? "peek" : sheet === "half" ? "full" : "half")
+            }
+            className="flex shrink-0 cursor-grab touch-none items-center justify-center py-2.5 active:cursor-grabbing"
+          >
+            <div className="h-1.5 w-11 rounded-full bg-slate-300/90" />
+          </div>
+
+          <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-4 pb-6">
+            {discoverySheetBody(false)}
+          </div>
+        </section>
+      </div>
+
+      {/* Controlled Sheets for Favourites & Saved Tour Plans */}
+      <FavoritesSheet
+        onOpenPlace={selectById}
+        version={favVersion}
+        controlledOpen={favoritesOpen}
+        onControlledOpenChange={setFavoritesOpen}
+        hideTrigger
+      />
+      <SavedTourPlansSheet
+        plans={savedTourPlans}
+        onLoadPlan={handleLoadSavedTourPlan}
+        onStartPlan={handleStartSavedTourPlan}
+        onDeletePlan={handleDeleteSavedTourPlan}
+        controlledOpen={savedPlansOpen}
+        onControlledOpenChange={setSavedPlansOpen}
+        hideTrigger
+      />
+
+      {/* Fixed Mobile Bottom Navigation Bar */}
+      {!fullMap ? (
+        <BottomNav
+          activeTab={activeNavTab}
+          onSelectTab={handleBottomNavSelect}
+          savedCount={favoriteItems.length + savedTourPlans.length}
+          t={t}
+        />
+      ) : null}
     </main>
   );
 }
