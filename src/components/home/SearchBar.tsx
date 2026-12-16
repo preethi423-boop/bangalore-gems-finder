@@ -12,6 +12,12 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { PlaceLite, PlaceSuggestion } from "@/lib/places.functions";
+
+export type EnhancedSuggestion = PlaceSuggestion & {
+  place?: PlaceLite;
+  detourKm?: number;
+  distanceKm?: number;
+};
 import type { RecentSearchItem } from "@/lib/recent-searches";
 import type { HomeCopy } from "@/lib/i18n";
 
@@ -20,12 +26,12 @@ type SearchBarProps = {
   onQueryChange: (value: string) => void;
   onSubmit: (query: string) => void;
   isSearching: boolean;
-  suggestions: PlaceSuggestion[];
+  suggestions: EnhancedSuggestion[];
   showSuggestions: boolean;
   suggestionsLoading: boolean;
   activeSuggestionIndex: number;
   onActiveSuggestionIndexChange: (updater: (prev: number) => number) => void;
-  onSelectSuggestion: (item: PlaceSuggestion) => void;
+  onSelectSuggestion: (item: EnhancedSuggestion) => void;
   onCloseSuggestions: () => void;
   results: PlaceLite[];
   showResults: boolean;
@@ -237,6 +243,10 @@ export function SearchBar({
                   <Loader2 className="size-3.5 animate-spin text-[#8F3A00]" />
                   {t.findingSuggestions}
                 </>
+              ) : onTheWayTargetName && suggestions.some((s) => s.place) ? (
+                <span className="font-semibold text-[#8F3A00]">
+                  On the way to {onTheWayTargetName}
+                </span>
               ) : (
                 t.suggestions
               )}
@@ -258,7 +268,9 @@ export function SearchBar({
                   key={item.placeId}
                   role="option"
                   aria-selected={idx === activeSuggestionIndex}
-                  className={idx === activeSuggestionIndex ? "bg-orange-50/70" : "hover:bg-orange-50/40"}
+                  className={`flex items-center gap-1.5 pr-2.5 ${
+                    idx === activeSuggestionIndex ? "bg-orange-50/70" : "hover:bg-orange-50/40"
+                  }`}
                 >
                   <button
                     type="button"
@@ -267,7 +279,7 @@ export function SearchBar({
                       setFocused(false);
                       onSelectSuggestion(item);
                     }}
-                    className="flex w-full items-start gap-2.5 px-3.5 py-2 text-left"
+                    className="flex min-w-0 flex-1 items-start gap-2.5 px-3.5 py-2 text-left"
                   >
                     <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#8F3A00]/10 text-[#8F3A00]">
                       <MapPin className="size-3.5" />
@@ -283,6 +295,37 @@ export function SearchBar({
                       ) : null}
                     </span>
                   </button>
+                  {item.place ? (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {item.detourKm != null ? (
+                        <Badge
+                          variant="secondary"
+                          className="rounded-full bg-[#FDF0E3] px-2 py-0.5 text-[10px] font-semibold text-[#8F3A00]"
+                        >
+                          {item.detourKm <= 0.5 ? "On route" : `+${item.detourKm} km`}
+                        </Badge>
+                      ) : null}
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setFocused(false);
+                          onAddToRoute(item.place!);
+                        }}
+                        aria-label={`Add ${item.mainText} on the way`}
+                        title="Add stop on route"
+                        className={`rounded-full border p-1 transition active:scale-95 ${
+                          routePlaceIds.has(item.place.id)
+                            ? "border-[#8F3A00] bg-[#8F3A00] text-white"
+                            : "border-slate-200 text-[#8F3A00] hover:border-[#8F3A00]/50 hover:bg-[#FDF0E3]"
+                        }`}
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>
