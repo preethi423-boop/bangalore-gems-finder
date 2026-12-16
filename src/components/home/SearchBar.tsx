@@ -30,6 +30,8 @@ type SearchBarProps = {
   results: PlaceLite[];
   showResults: boolean;
   resultDistances: Record<string, number>;
+  onTheWayTargetName?: string | null;
+  onTheWayDetours?: Record<string, number>;
   routePlaceIds: Set<string>;
   onSelectResult: (place: PlaceLite) => void;
   onAddToRoute: (place: PlaceLite) => void;
@@ -57,6 +59,8 @@ export function SearchBar({
   results,
   showResults,
   resultDistances,
+  onTheWayTargetName,
+  onTheWayDetours,
   routePlaceIds,
   onSelectResult,
   onAddToRoute,
@@ -304,8 +308,13 @@ export function SearchBar({
       {/* Search Results Dropdown */}
       {showResults && results.length > 0 ? (
         <div className="ns-animate-pop absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_20px_44px_-12px_rgba(15,23,42,0.24)]">
-          <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2 text-[11px] text-slate-500">
-            <span className="font-medium">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2 text-[11px] text-slate-500">
+            <span className="truncate font-medium">
+              {onTheWayTargetName ? (
+                <span className="font-semibold text-[#8F3A00]">
+                  On the way to {onTheWayTargetName} ·{" "}
+                </span>
+              ) : null}
               {results.length} {results.length === 1 ? "result" : "results"}
             </span>
             <button
@@ -344,6 +353,16 @@ export function SearchBar({
                     </span>
                   </button>
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {onTheWayDetours?.[r.id] != null ? (
+                      <Badge
+                        variant="secondary"
+                        className="rounded-full bg-[#FDF0E3] text-[10px] font-semibold text-[#8F3A00]"
+                      >
+                        {onTheWayDetours[r.id] <= 0.5
+                          ? "On route"
+                          : `+${onTheWayDetours[r.id]} km detour`}
+                      </Badge>
+                    ) : null}
                     {resultDistances[r.id] != null ? (
                       <Badge variant="secondary" className="rounded-full text-[10px] font-semibold">
                         {resultDistances[r.id]} km
