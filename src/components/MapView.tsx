@@ -564,7 +564,7 @@ export function MapView({
 
       {/* Floating Circular White Map Controls matching the reference screenshot */}
       <div
-        className={`pointer-events-auto absolute z-20 flex flex-col gap-2.5 ${floatingControlsClassName}`}
+        className={`pointer-events-auto absolute z-20 flex flex-col gap-2 ${floatingControlsClassName}`}
       >
         {onLocateMe ? (
           <button
@@ -573,12 +573,12 @@ export function MapView({
             disabled={locating}
             aria-label="Current location"
             title="Current location"
-            className="flex size-11 items-center justify-center rounded-full bg-white text-[#0F172A] shadow-[var(--shadow-float)] ring-1 ring-slate-200/80 transition-all duration-200 hover:bg-orange-50/70 hover:text-[#8F3A00] active:scale-95 disabled:opacity-70"
+            className="flex size-9 sm:size-10 items-center justify-center rounded-full bg-white text-[#0F172A] shadow-[var(--shadow-float)] ring-1 ring-slate-200/80 transition-all duration-200 hover:bg-orange-50/70 hover:text-[#8F3A00] active:scale-95 disabled:opacity-70"
           >
             {locating ? (
-              <Loader2 className="size-5 animate-spin text-[#8F3A00]" />
+              <Loader2 className="size-4 animate-spin text-[#8F3A00]" />
             ) : (
-              <Navigation className="size-5" />
+              <Navigation className="size-4" />
             )}
           </button>
         ) : null}
@@ -589,13 +589,13 @@ export function MapView({
           aria-pressed={satellite}
           aria-label={satellite ? "Switch to normal map" : "Switch to satellite view"}
           title={satellite ? "Normal view" : "Satellite view"}
-          className={`flex size-11 items-center justify-center rounded-full shadow-[var(--shadow-float)] ring-1 transition-all duration-200 active:scale-95 ${
+          className={`flex size-9 sm:size-10 items-center justify-center rounded-full shadow-[var(--shadow-float)] ring-1 transition-all duration-200 active:scale-95 ${
             satellite
               ? "bg-[#8F3A00] text-white ring-[#8F3A00]"
               : "bg-white text-[#0F172A] ring-slate-200/80 hover:bg-orange-50/70 hover:text-[#8F3A00]"
           }`}
         >
-          {satellite ? <MapIcon className="size-5" /> : <Layers className="size-5" />}
+          {satellite ? <MapIcon className="size-4" /> : <Layers className="size-4" />}
         </button>
 
         {onToggleFullMap ? (
@@ -605,7 +605,7 @@ export function MapView({
             aria-pressed={fullMap}
             aria-label={fullMap ? "Exit full-screen map" : "Full-screen map"}
             title={fullMap ? "Exit full-screen map" : "Full-screen map"}
-            className={`flex size-11 items-center justify-center rounded-full shadow-[var(--shadow-float)] ring-1 transition-all duration-200 active:scale-95 ${
+            className={`flex size-9 sm:size-10 items-center justify-center rounded-full shadow-[var(--shadow-float)] ring-1 transition-all duration-200 active:scale-95 ${
               fullMap
                 ? "bg-[#8F3A00] text-white ring-[#8F3A00]"
                 : "bg-white text-[#0F172A] ring-slate-200/80 hover:bg-orange-50/70 hover:text-[#8F3A00]"
@@ -632,7 +632,7 @@ export function MapView({
 
       {/* Floating Place Preview Card when tapping a marker */}
       {previewPlace ? (
-        <div className="ns-animate-pop pointer-events-auto absolute bottom-6 left-3 right-16 z-30 max-w-sm rounded-2xl border border-slate-200/90 bg-white/98 p-3 shadow-[0_18px_40px_-10px_rgba(15,23,42,0.28)] backdrop-blur">
+        <div className="ns-animate-pop pointer-events-auto absolute top-3 left-3 right-14 lg:top-auto lg:bottom-6 z-30 max-w-xs sm:max-w-sm rounded-2xl border border-slate-200/90 bg-white/98 p-2.5 sm:p-3 shadow-[0_16px_36px_-10px_rgba(15,23,42,0.26)] backdrop-blur">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
