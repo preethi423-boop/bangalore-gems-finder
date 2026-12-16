@@ -115,7 +115,7 @@ import {
   type RecentSearchItem,
 } from "@/lib/recent-searches";
 import { HomeHeader } from "@/components/home/HomeHeader";
-import { SearchBar } from "@/components/home/SearchBar";
+import { SearchBar, type EnhancedSuggestion } from "@/components/home/SearchBar";
 import { CategoryChips, type HomeCategoryId } from "@/components/home/CategoryChips";
 import { NearbyPicksSection, PlacePickCard, type NearbyPickItem } from "@/components/home/NearbyPicksSection";
 import { SavedTravelPlansBanner } from "@/components/home/SavedTravelPlansBanner";
@@ -392,7 +392,7 @@ function Index() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceLite[]>([]);
   const [showResults, setShowResults] = useState(false);
-  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<EnhancedSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
@@ -501,7 +501,9 @@ function Index() {
           ? details
           : lastPlace && lastPlace.id !== CURRENT_LOCATION_ID
             ? lastPlace
-            : null;
+            : routePlaces.length > 0
+              ? routePlaces[routePlaces.length - 1]
+              : null;
       const shouldSearchOnTheWay =
         Boolean(activeDestination) && isFoodOrBrandSearch(q);
 
@@ -1333,6 +1335,94 @@ function Index() {
           userKey ||
           ((import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY as string | undefined) ??
             "");
+        const activeDest =
+          details && details.id !== CURRENT_LOCATION_ID
+            ? details
+            : lastPlace && lastPlace.id !== CURRENT_LOCATION_ID
+              ? lastPlace
+              : routePlaces.length > 0
+                ? routePlaces[routePlaces.length - 1]
+                : null;
+
+        if (activeDest && isFoodOrBrandSearch(trimmed)) {
+          let origin = userLocation ?? currentCenter ?? BLR;
+          if (!userLocation) {
+            try {
+              origin = await getMyLocation();
+              setUserLocation(origin);
+            } catch {
+              origin = currentCenter ?? BLR;
+            }
+          }
+          if (distanceKm(origin, activeDest) < 0.3) {
+            origin = BLR;
+          }
+
+          const corridorPoints = getCorridorSearchPoints(
+            origin,
+            { lat: activeDest.lat, lng: activeDest.lng },
+            route?.polyline,
+          );
+          const collected: PlaceLite[] = [];
+          const seen = new Set<string>();
+
+          if (browserKey) {
+            const batches = await Promise.all(
+              corridorPoints.map((pt) =>
+                searchPlacesPaginated({
+                  query: trimmed,
+                  apiKey: browserKey,
+                  origin: pt.center,
+                  radiusKm: pt.radiusKm,
+                  maxPages: 1,
+                }).catch(() => [] as PlaceLite[]),
+              ),
+            );
+            for (const batch of batches) {
+              for (const p of batch) {
+                if (p.id === activeDest.id || seen.has(p.id)) continue;
+                seen.add(p.id);
+                collected.push(p);
+              }
+            }
+          }
+          if (collected.length === 0) {
+            const fallback = browserKey
+              ? await (userKey ? searchPlacesWithKey(userKey, trimmed) : doSearch({ data: { query: trimmed } }))
+              : await doSearch({ data: { query: trimmed } });
+            for (const p of fallback) {
+              if (p.id !== activeDest.id && !seen.has(p.id)) {
+                seen.add(p.id);
+                collected.push(p);
+              }
+            }
+          }
+
+          if (version !== suggestionVersion.current || controller.signal.aborted) return;
+
+          const ranked = rankPlacesOnTheWay({
+            places: collected,
+            origin,
+            destination: { lat: activeDest.lat, lng: activeDest.lng },
+            polyline: route?.polyline,
+          }).slice(0, 8);
+
+          const enhanced: EnhancedSuggestion[] = ranked.map((r) => ({
+            placeId: r.place.id,
+            mainText: r.place.name,
+            secondaryText: r.place.address,
+            fullText: r.place.address ? `${r.place.name}, ${r.place.address}` : r.place.name,
+            place: r.place,
+            detourKm: r.detourKm,
+            distanceKm: r.distanceFromOriginKm,
+          }));
+          setOnTheWayTargetName(activeDest.name);
+          setSuggestions(enhanced);
+          setShowSuggestions(enhanced.length > 0);
+          setActiveSuggestionIndex(-1);
+          return;
+        }
+
         const items = browserKey
           ? await autocompletePlacesWithKey(browserKey, trimmed, currentCenter, controller.signal)
           : await doAutocomplete({
@@ -1357,7 +1447,7 @@ function Index() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, userKey, doAutocomplete, session, canSearch]);
+  }, [query, userKey, doAutocomplete, doSearch, session, canSearch, details, lastPlace, routePlaces, route?.polyline]);
 
   const clearSelection = useCallback(() => {
     ++requestVersion.current;
@@ -1384,10 +1474,12 @@ function Index() {
         ? details
         : lastPlace && lastPlace.id !== CURRENT_LOCATION_ID
           ? lastPlace
-          : null;
+          : routePlaces.length > 0
+            ? routePlaces[routePlaces.length - 1]
+            : null;
     setRoutePlaces((list) => {
       if (list.some((x) => x.id === p.id)) return list;
-      if (activeDest && activeDest.id !== p.id && onTheWayTargetName) {
+      if (activeDest && activeDest.id !== p.id && (onTheWayTargetName || isFoodOrBrandSearch(p.name) || isFoodOrBrandSearch(query))) {
         const withoutDest = list.filter((x) => x.id !== activeDest.id);
         return [...withoutDest, p, activeDest];
       }
