@@ -71,7 +71,7 @@ const CATEGORY_VISUAL: Record<string, { gradient: string; icon: typeof MapPin; l
   },
 };
 
-function PlacePickCard({
+export function PlacePickCard({
   item,
   isFav,
   onToggleFav,
