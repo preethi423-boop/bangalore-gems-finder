@@ -59,8 +59,8 @@ export function HomeHeader({
             <span className="text-xs leading-none sm:text-sm" role="img" aria-label="wave">
               👋
             </span>
-            <span className="hidden rounded-full bg-[#8F3A00]/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#8F3A00] sm:inline-flex">
-              Namma Spot · godinexus.com
+            <span className="inline-flex rounded-full bg-[#8F3A00]/10 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#8F3A00]">
+              Namma-Spot
             </span>
           </div>
           <h1 className="truncate text-[17px] font-extrabold leading-[1.15] tracking-tight text-[#0F172A] sm:text-[23px]">
