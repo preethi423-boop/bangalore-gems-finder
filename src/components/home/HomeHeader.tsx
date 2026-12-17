@@ -5,7 +5,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { UserNotificationsBell } from "@/components/UserNotificationsBell";
 import { AccountMenu } from "@/components/AccountMenu";
 import { LANGUAGES, type HomeCopy, type LanguageCode, type LanguageOption } from "@/lib/i18n";
 
@@ -33,6 +32,7 @@ type HomeHeaderProps = {
   signedIn: boolean;
   isAdmin: boolean;
   hasKey: boolean;
+  userName?: string;
   compact?: boolean;
 };
 
@@ -44,6 +44,7 @@ export function HomeHeader({
   signedIn,
   isAdmin,
   hasKey,
+  userName,
   compact = false,
 }: HomeHeaderProps) {
   return (
@@ -52,16 +53,18 @@ export function HomeHeader({
       <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
         <NammaSpotLogo className={compact ? "size-9 sm:size-11" : "size-10 sm:size-12"} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <span className="text-[11px] font-bold leading-none tracking-tight text-[#0F172A] sm:text-[13px]">
+          <div className="flex min-w-0 items-center gap-1">
+            <span className="shrink-0 text-[11px] font-bold leading-none tracking-tight text-[#0F172A] sm:text-[13px]">
               {t.greeting}
             </span>
-            <span className="text-xs leading-none sm:text-sm" role="img" aria-label="wave">
+            <span className="shrink-0 text-xs leading-none sm:text-sm" role="img" aria-label="wave">
               👋
             </span>
-            <span className="inline-flex rounded-full bg-[#8F3A00]/10 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#8F3A00]">
-              Namma-Spot
-            </span>
+            {userName ? (
+              <span className="truncate text-[11.5px] font-bold leading-none text-[#8F3A00] sm:text-[13px]">
+                {userName}
+              </span>
+            ) : null}
           </div>
           <h1 className="truncate text-[17px] font-extrabold leading-[1.15] tracking-tight text-[#0F172A] sm:text-[23px]">
             {t.heading}
@@ -106,11 +109,8 @@ export function HomeHeader({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Notifications bell on mobile; full AccountMenu (which includes bell) on desktop */}
-        <div className="md:hidden [&_button]:size-8 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80 [&_svg]:size-4">
-          <UserNotificationsBell signedIn={signedIn} />
-        </div>
-        <div className="hidden md:flex [&_button]:size-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80">
+        {/* Notifications bell + Person AccountMenu visible on all screen sizes */}
+        <div className="flex [&_button]:size-8 sm:[&_button]:size-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80 [&_svg]:size-4">
           <AccountMenu signedIn={signedIn} isAdmin={isAdmin} hasKey={hasKey} />
         </div>
       </div>
