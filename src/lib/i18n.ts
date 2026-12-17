@@ -63,7 +63,7 @@ export type HomeCopy = {
 const DICTIONARY: Record<LanguageCode, HomeCopy> = {
   en: {
     greeting: "Hello!",
-    heading: "Explore Your City",
+    heading: "Namma-Spot",
     subtitle: "Discover more, travel better.",
     searchPlaceholder: "Search a place or nearby places...",
     go: "Go",
