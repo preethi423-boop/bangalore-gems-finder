@@ -3211,6 +3211,12 @@ function Index() {
             signedIn={Boolean(session)}
             isAdmin={isAdmin}
             hasKey={Boolean(userKey)}
+            userName={
+              (session?.user?.user_metadata?.full_name as string | undefined)?.trim() ||
+              (session?.user?.user_metadata?.name as string | undefined)?.trim() ||
+              (session?.user?.user_metadata?.display_name as string | undefined)?.trim() ||
+              (session?.user?.email ? session.user.email.split("@")[0] : "")
+            }
           />
 
           <div className="mt-2 sm:mt-3">
