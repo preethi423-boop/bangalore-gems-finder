@@ -5,6 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { UserNotificationsBell } from "@/components/UserNotificationsBell";
 import { AccountMenu } from "@/components/AccountMenu";
 import { LANGUAGES, type HomeCopy, type LanguageCode, type LanguageOption } from "@/lib/i18n";
 
@@ -109,8 +110,11 @@ export function HomeHeader({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Notifications bell + Person AccountMenu visible on all screen sizes */}
-        <div className="flex [&_button]:size-8 sm:[&_button]:size-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80 [&_svg]:size-4">
+        {/* Notifications bell on mobile; full AccountMenu (which includes bell) on desktop */}
+        <div className="md:hidden [&_button]:size-8 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80 [&_svg]:size-4">
+          <UserNotificationsBell signedIn={signedIn} />
+        </div>
+        <div className="hidden md:flex [&_button]:size-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-white/95 [&_button]:shadow-[var(--shadow-float)] [&_button]:ring-1 [&_button]:ring-slate-200/80">
           <AccountMenu signedIn={signedIn} isAdmin={isAdmin} hasKey={hasKey} />
         </div>
       </div>
