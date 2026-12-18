@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Namma-Spot Admin — Easy Road Trip Creator</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #fdfaf5;
+      color: #1c1917;
+    }
+    .autofill-flash {
+      animation: pulseFill 0.8s ease-out;
+    }
+    @keyframes pulseFill {
+      0% { background-color: #d1fae5; border-color: #10b981; }
+      100% { background-color: #ffffff; }
+    }
+    .badge-auto {
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid #a7f3d0;
+    }
+    .badge-edited {
+      background: #fffbeb;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+    .tab-active {
+      background: #9a3412;
+      color: #ffffff;
+    }
+    .tab-inactive {
+      background: #ffffff;
+      color: #44403c;
+      border: 1px solid #e7e5e4;
+    }
+    .tab-inactive:hover {
+      background: #f5f5f4;
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden max-w-sm rounded-xl bg-stone-900 px-4 py-3 text-sm font-medium text-white shadow-lg"></div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-800 text-white shadow-sm">
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base font-bold text-stone-900 sm:text-lg">Easy Trip Creator — Road Trips Today</h1>
+            <span class="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">ui-redesign &amp; backup</span>
+          </div>
+          <p class="text-xs text-stone-500">Auto-fill all Road Trip fields (including Offer &amp; Intermediate Stops), review in one click, and fix <code class="text-rose-700 font-semibold">road_trips</code> permissions.</p>
+        </div>
+      </div>
+
+      <nav class="flex flex-wrap items-center gap-1.5" role="tablist">
+        <button id="tabBtnBuilder" data-tab="builder" class="tab-active rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:text-sm">
+          1. Auto-Fill &amp; Edit
+        </button>
+        <button id="tabBtnReview" data-tab="review" class="tab-inactive rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:text-sm">
+          2. 1-Click Review
+          <span id="reviewBadgeCount" class="ml-1 hidden rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">0</span>
+        </button>
+        <button id="tabBtnPublished" data-tab="published" class="tab-inactive rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:text-sm">
+          Published (<span id="publishedCount">2</span>)
+        </button>
+        <button id="tabBtnSqlFix" data-tab="sqlfix" class="tab-inactive rounded-lg px-3 py-1.5 text-xs font-semibold text-rose-700 border-rose-200 bg-rose-50 transition sm:text-sm">
+          Fix DB Error
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 py-5 sm:px-6">
+    <!-- Status Banner -->
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+      <span><strong>Preview mode:</strong> Uses in-memory sample data (not connected to your live Supabase database). Open <strong>Fix DB Error</strong> to copy the exact SQL fix for <code class="font-semibold">permission denied for table road_trips</code>.</span>
+      <button id="btnClearForm" class="font-semibold text-amber-800 underline hover:text-amber-950">Clear form</button>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- TAB 1: AUTO-FILL & EDIT                                   -->
+    <!-- ========================================================= -->
+    <section id="panelBuilder" class="space-y-5">
+      <!-- Auto-Fill Bar -->
+      <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-stone-900 sm:text-base">Instant Auto-Fill</h2>
+            <p class="text-xs text-stone-500">Pick a Karnataka route preset or type a quick trip note to auto-fill Title, Route, Offer, and Intermediate Stops (with Address, Lat &amp; Lng).</p>
+          </div>
+          <label class="cursor-pointer rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition">
+            Import JSON / Note
+            <input id="fileImportInput" type="file" accept=".json,.txt" class="hidden" />
+          </label>
+        </div>
+
+        <div class="mb-3">
+          <div class="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400">1-Tap Karnataka Presets</div>
+          <div id="presetButtons" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <input
+            id="quickPromptInput"
+            type="text"
+            placeholder="e.g. 2-night Coorg trip with 15% early bird offer, Abbey Falls, Raja's Seat, Dubare & EV charging"
+            class="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-100"
+          />
+          <button
+            id="btnAutoFillPrompt"
+            class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-900 transition shrink-0"
+          >
+            Auto-Fill All Fields
+          </button>
+          <button
+            id="btnGoReview"
+            class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-800 bg-white px-4 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-50 transition shrink-0"
+          >
+            1-Click Review →
+          </button>
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="rounded-xl border border-stone-200 bg-white p-3.5">
+          <div class="text-[11px] font-medium text-stone-500">Est. Distance (one way)</div>
+          <div id="kpiDistance" class="mt-0.5 text-lg font-bold text-stone-900">—</div>
+        </div>
+        <div class="rounded-xl border border-stone-200 bg-white p-3.5">
+          <div class="text-[11px] font-medium text-stone-500">Est. Drive Time</div>
+          <div id="kpiDuration" class="mt-0.5 text-lg font-bold text-stone-900">—</div>
+        </div>
+        <div class="rounded-xl border border-stone-200 bg-white p-3.5">
+          <div class="text-[11px] font-medium text-stone-500">Intermediate Stops</div>
+          <div id="kpiStops" class="mt-0.5 text-lg font-bold text-stone-900">0 stops</div>
+        </div>
+        <div class="rounded-xl border border-stone-200 bg-white p-3.5">
+          <div class="text-[11px] font-medium text-stone-500">Review Status</div>
+          <div id="kpiStatus" class="mt-0.5 text-sm font-bold text-emerald-700">Auto-filled</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <!-- Left 2/3 -->
+        <div class="space-y-5 lg:col-span-2">
+          <!-- Trip Basics -->
+          <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+            <h3 class="mb-4 text-sm font-bold text-stone-900">Road Trip Details</h3>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div class="sm:col-span-2">
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldTitle">
+                  <span>Trip Title</span>
+                  <span data-badge="title" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldTitle" data-field="title" type="text" class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-100" />
+              </div>
+
+              <div>
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldOrigin">
+                  <span>Start Point</span>
+                  <span data-badge="origin" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldOrigin" data-field="origin" type="text" class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldDestination">
+                  <span>Destination</span>
+                  <span data-badge="destination" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldDestination" data-field="destination" type="text" class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldRouteHighway">
+                  <span>Highway / Corridor</span>
+                  <span data-badge="highway" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldRouteHighway" data-field="highway" type="text" class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldDays">
+                  <span>Duration (Days / Nights)</span>
+                  <span data-badge="days" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="btnDaysDec" class="h-9 w-9 rounded-lg border border-stone-300 bg-stone-50 font-bold text-stone-700 hover:bg-stone-100">−</button>
+                  <input id="fieldDays" data-field="days" type="number" min="1" max="14" class="w-full rounded-lg border border-stone-300 px-2 py-2 text-center text-sm font-semibold focus:border-amber-700 focus:outline-none" />
+                  <button type="button" id="btnDaysInc" class="h-9 w-9 rounded-lg border border-stone-300 bg-stone-50 font-bold text-stone-700 hover:bg-stone-100">+</button>
+                  <span class="text-xs text-stone-500 shrink-0">/ <strong id="nightsLabel">2</strong>N</span>
+                </div>
+              </div>
+
+              <div>
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldDistanceKm">
+                  <span>Distance (km)</span>
+                  <span data-badge="distanceKm" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldDistanceKm" data-field="distanceKm" type="number" min="1" class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldDriveTime">
+                  <span>Est. Drive Time</span>
+                  <span data-badge="driveTime" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldDriveTime" data-field="driveTime" type="text" class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+
+              <div class="sm:col-span-2">
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldNotes">
+                  <span>Road Notes</span>
+                  <span data-badge="notes" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <textarea id="fieldNotes" data-field="notes" rows="2" class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-700 focus:outline-none"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- Offer Card (matches screenshot exactly) -->
+          <div class="rounded-2xl border border-yellow-300 bg-yellow-50/40 p-4 shadow-sm sm:p-5">
+            <div class="mb-3 flex items-center justify-between">
+              <h3 class="text-sm font-bold text-stone-900">Offer details (optional)</h3>
+              <span class="text-[11px] font-medium text-stone-500">From your Road Trips Today form</span>
+            </div>
+            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div class="sm:col-span-2">
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldOfferTitle">
+                  <span>Offer title (optional)</span>
+                  <span data-badge="offerTitle" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldOfferTitle" data-field="offerTitle" type="text" placeholder="e.g. Weekend Early Bird" class="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+              <div>
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldDiscountPct">
+                  <span>Discount %</span>
+                  <span data-badge="discountPct" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldDiscountPct" data-field="discountPct" type="number" min="0" max="100" placeholder="e.g. 15" class="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="mb-1 flex items-center justify-between text-xs font-semibold text-stone-700" for="fieldOfferDesc">
+                  <span>Offer description</span>
+                  <span data-badge="offerDesc" class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold"></span>
+                </label>
+                <input id="fieldOfferDesc" data-field="offerDesc" type="text" placeholder="Only if a real offer applies" class="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm focus:border-amber-700 focus:outline-none" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Intermediate Stops (matches screenshot fields exactly) -->
+          <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-stone-900">Intermediate stops (search to add)</h3>
+              <button id="btnAddStop" class="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50 transition">
+                + Manual stop
+              </button>
+            </div>
+
+            <!-- Search bar -->
+            <div class="mb-4 flex gap-2">
+              <input id="stopSearchInput" type="text" placeholder="Search a stop to add to route (e.g. Abbey Falls, Belur)" class="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-sm focus:border-amber-700 focus:bg-white focus:outline-none" />
+              <button id="btnSearchStop" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 transition shrink-0">
+                Search
+              </button>
+            </div>
+
+            <div id="stopsList" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- Right 1/3 -->
+        <div class="space-y-5">
+          <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+            <h3 class="mb-2 text-sm font-bold text-stone-900">Categories</h3>
+            <div id="categoryChips" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+            <h3 class="mb-3 text-sm font-bold text-stone-900">Route Options</h3>
+            <div class="space-y-3 text-sm">
+              <label class="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <div class="font-medium text-stone-800">Best Route at Destination</div>
+                  <div class="text-xs text-stone-500">Auto-sequence stops</div>
+                </div>
+                <input id="optBestRoute" type="checkbox" class="mt-1 h-4 w-4 accent-amber-800" />
+              </label>
+              <label class="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <div class="font-medium text-stone-800">Auto-add Parking</div>
+                  <div class="text-xs text-stone-500">Pin nearest parking spots</div>
+                </div>
+                <input id="optParking" type="checkbox" class="mt-1 h-4 w-4 accent-amber-800" />
+              </label>
+              <label class="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <div class="font-medium text-stone-800">Find Route with EV</div>
+                  <div class="text-xs text-stone-500">Chargers every 150 km</div>
+                </div>
+                <input id="optEvRoute" type="checkbox" class="mt-1 h-4 w-4 accent-amber-800" />
+              </label>
+              <label class="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <div class="font-medium text-stone-800">Hotels &amp; Stays</div>
+                  <div class="text-xs text-stone-500">Suggest stays / rest stops</div>
+                </div>
+                <input id="optHotels" type="checkbox" class="mt-1 h-4 w-4 accent-amber-800" />
+              </label>
+            </div>
+          </div>
+
+          <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2.5">
+            <button id="btnSideReview" class="w-full rounded-xl bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-900 transition">
+              + Review &amp; Publish Road Trip
+            </button>
+            <button id="btnQuickSqlJump" class="w-full rounded-xl border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition">
+              View Supabase Permission Fix
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 2: 1-CLICK REVIEW                                     -->
+    <!-- ========================================================= -->
+    <section id="panelReview" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+        <div>
+          <h2 class="text-base font-bold text-stone-900">1-Click Admin Review</h2>
+          <p class="text-xs text-stone-500">Check all auto-filled Road Trip fields, edit inline, and publish.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnBackToBuilder" class="rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50">← Back</button>
+          <button id="btnResetToAuto" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100">Reset Edits</button>
+          <button id="btnCopyJson" class="rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50">Copy JSON</button>
+          <button id="btnPublishTour" class="rounded-lg bg-amber-800 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-900">+ Publish road trip</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+          <div class="mb-3 flex items-center justify-between">
+            <h3 class="text-sm font-bold text-stone-900">Field-by-Field Check</h3>
+            <span id="reviewDiffStats" class="text-[11px] font-semibold text-stone-500"></span>
+          </div>
+          <div id="reviewFieldTable" class="divide-y divide-stone-100"></div>
+        </div>
+
+        <div class="rounded-2xl border border-stone-200 bg-white shadow-sm overflow-hidden">
+          <div class="bg-gradient-to-r from-amber-800 to-orange-700 px-5 py-4 text-white">
+            <div class="flex items-center justify-between gap-2">
+              <span class="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">Road Trip Today</span>
+              <span id="previewOfferBadge" class="hidden rounded-full bg-yellow-300 px-2.5 py-0.5 text-[11px] font-bold text-stone-900"></span>
+            </div>
+            <h3 id="previewTitle" class="mt-2 text-lg font-bold leading-tight">Untitled</h3>
+            <p id="previewSubtitle" class="mt-1 text-xs text-amber-50"></p>
+          </div>
+          <div class="p-4 sm:p-5 space-y-4">
+            <div id="previewOfferBox" class="hidden rounded-xl border border-yellow-300 bg-yellow-50 p-3 text-xs text-stone-800"></div>
+            <div id="previewStops" class="space-y-2"></div>
+            <div class="rounded-xl bg-stone-50 p-3 text-xs text-stone-700" id="previewNotes"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 3: PUBLISHED ROAD TRIPS                               -->
+    <!-- ========================================================= -->
+    <section id="panelPublished" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-base font-bold text-stone-900">Published Road Trips Today</h2>
+        <button id="btnNewTourFromPublished" class="rounded-lg bg-amber-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-900">+ New Road Trip</button>
+      </div>
+      <div id="publishedGrid" class="grid grid-cols-1 gap-4 md:grid-cols-2"></div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 4: FIX DB ERROR (permission denied for road_trips)    -->
+    <!-- ========================================================= -->
+    <section id="panelSqlFix" class="hidden space-y-4">
+      <div class="rounded-2xl border border-rose-200 bg-rose-50 p-4 sm:p-5">
+        <h2 class="text-base font-bold text-rose-900">Fix: <code>permission denied for table road_trips</code></h2>
+        <p class="mt-1 text-xs text-rose-800">
+          This error happens in Supabase Postgres when <code>public.road_trips</code> is missing <code>GRANT</code> privileges for <code>anon</code>, <code>authenticated</code>, or <code>service_role</code> — or when <code>0015_road_trips_today.sql</code> hasn't run yet. Running the SQL below once fixes <strong>both</strong> <code>ui-redesign</code> and <code>ui-redesign-backup</code>.
+        </p>
+      </div>
+
+      <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-stone-900">Step 1: Run in Supabase → SQL Editor</h3>
+          <button id="btnCopySqlFix" class="rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800">Copy SQL</button>
+        </div>
+        <pre id="sqlFixBlock" class="overflow-x-auto rounded-xl bg-stone-900 p-4 text-[11px] leading-relaxed text-emerald-300">GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+GRANT SELECT ON TABLE public.road_trips TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.road_trips TO authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.road_trips TO service_role;
+
+ALTER TABLE public.road_trips ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "road_trips_public_read" ON public.road_trips;
+CREATE POLICY "road_trips_public_read"
+  ON public.road_trips FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "road_trips_admin_all" ON public.road_trips;
+CREATE POLICY "road_trips_admin_all"
+  ON public.road_trips FOR ALL
+  TO authenticated
+  USING (true)
+  WITH CHECK (true);
+
+NOTIFY pgrst, 'reload schema';</pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const ALL_CATEGORIES = ['attraction', 'hill station', 'waterfall', 'temple', 'meditation', 'heritage', 'coffee estate', 'food stop'];
+
+    const PRESETS = [
+      {
+        id: 'coorg',
+        label: 'Coorg Coffee & Falls',
+        title: 'Coorg Coffee & Waterfalls Escape',
+        origin: 'Bengaluru',
+        destination: 'Coorg (Madikeri)',
+        highway: 'NH 275 via Mysuru & Hunsur',
+        days: 3,
+        distanceKm: 255,
+        driveTime: '5–6 hrs',
+        offerTitle: 'Weekend Early Bird',
+        offerDesc: 'Only if a real offer applies',
+        discountPct: '15',
+        notes: 'Break at Kushalnagar before Madikeri climb. Wet ghat roads during monsoon.',
+        categories: ['hill station', 'waterfall', 'coffee estate'],
+        options: { bestRoute: true, parking: true, evRoute: true, hotels: true },
+        stops: [
+          { name: 'Abbey Falls', type: 'waterfall', address: 'Abbey Falls Rd, Madikeri, Karnataka', lat: '12.4584', lng: '75.7166' },
+          { name: "Raja's Seat", type: 'attraction', address: 'Stuart Hill, Madikeri, Karnataka', lat: '12.4148', lng: '75.7380' },
+          { name: 'Dubare Elephant Camp', type: 'attraction', address: 'Kushalnagar, Kodagu, Karnataka', lat: '12.3712', lng: '75.9022' }
+        ]
+      },
+      {
+        id: 'chikmagalur',
+        label: 'Chikmagalur Hills & Belur',
+        title: 'Chikmagalur Heritage & Coffee Run',
+        origin: 'Bengaluru',
+        destination: 'Chikmagalur',
+        highway: 'NH 75 via Hassan & Belur',
+        days: 3,
+        distanceKm: 250,
+        driveTime: '4.5–5.5 hrs',
+        offerTitle: '',
+        offerDesc: '',
+        discountPct: '',
+        notes: 'Fastest corridor via NH 75. Add Belur Temple & Yagachi Dam along the way.',
+        categories: ['hill station', 'temple', 'heritage'],
+        options: { bestRoute: true, parking: true, evRoute: true, hotels: true },
+        stops: [
+          { name: 'Yagachi Dam', type: 'attraction', address: 'Belur Taluk, Hassan, Karnataka', lat: '13.1539', lng: '75.8758' },
+          { name: 'Chennakeshava Temple', type: 'temple', address: 'Belur, Hassan, Karnataka', lat: '13.1623', lng: '75.8609' }
+        ]
+      },
+      {
+        id: 'nandi',
+        label: 'Nandi Hills Sunrise',
+        title: 'Nandi Hills Quick Sunrise Trip',
+        origin: 'Bengaluru',
+        destination: 'Nandi Hills',
+        highway: 'NH 44 (Airport Road)',
+        days: 1,
+        distanceKm: 55,
+        driveTime: '~2 hrs',
+        offerTitle: '',
+        offerDesc: '',
+        discountPct: '',
+        notes: 'Leave before 4:30 AM for sunrise parking.',
+        categories: ['hill station', 'temple'],
+        options: { bestRoute: true, parking: true, evRoute: false, hotels: false },
+        stops: [
+          { name: 'Nandi Hills Viewpoint', type: 'hill station', address: 'Nandi Hills, Chikkaballapur, Karnataka', lat: '13.3702', lng: '77.6835' },
+          { name: 'Bhoga Nandeeshwara Temple', type: 'temple', address: 'Nandi Village, Chikkaballapur, Karnataka', lat: '13.3812', lng: '77.6987' }
+        ]
+      }
+    ];
+
+    const FIELD_META = [
+      { key: 'title', label: 'Trip Title' },
+      { key: 'origin', label: 'Start Point' },
+      { key: 'destination', label: 'Destination' },
+      { key: 'highway', label: 'Highway' },
+      { key: 'days', label: 'Days' },
+      { key: 'distanceKm', label: 'Distance (km)' },
+      { key: 'driveTime', label: 'Drive Time' },
+      { key: 'offerTitle', label: 'Offer Title' },
+      { key: 'offerDesc', label: 'Offer Desc' },
+      { key: 'discountPct', label: 'Discount %' },
+      { key: 'notes', label: 'Road Notes' }
+    ];
+
+    let state = {
+      current: clone(PRESETS[0]),
+      autoSnapshot: clone(PRESETS[0]),
+      fieldSource: {},
+      publishedTours: [
+        { ...clone(PRESETS[0]), publishedAt: 'Dec 18, 2026', status: 'Live' },
+        { ...clone(PRESETS[1]), publishedAt: 'Dec 17, 2026', status: 'Live' }
+      ]
+    };
+
+    function clone(o) { return JSON.parse(JSON.stringify(o)); }
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._t);
+      window._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+    function markAllAuto() {
+      state.fieldSource = {};
+      FIELD_META.forEach(f => { state.fieldSource[f.key] = 'auto'; });
+    }
+    function flashFields() {
+      document.querySelectorAll('[data-field]').forEach(el => {
+        el.classList.remove('autofill-flash');
+        void el.offsetWidth;
+        el.classList.add('autofill-flash');
+      });
+    }
+
+    function switchTab(tab) {
+      const map = { builder: 'Builder', review: 'Review', published: 'Published', sqlfix: 'SqlFix' };
+      Object.keys(map).forEach(k => {
+        document.getElementById('panel' + map[k]).classList.toggle('hidden', k !== tab);
+        const btn = document.getElementById('tabBtn' + map[k]);
+        btn.classList.toggle('tab-active', k === tab);
+        btn.classList.toggle('tab-inactive', k !== tab);
+      });
+      if (tab === 'review') renderReview();
+      if (tab === 'published') renderPublished();
+    }
+
+    function renderPresets() {
+      const wrap = document.getElementById('presetButtons');
+      wrap.innerHTML = '';
+      PRESETS.forEach(p => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:border-amber-600 hover:bg-amber-50 transition';
+        b.textContent = p.label;
+        b.addEventListener('click', () => {
+          state.current = clone(p);
+          state.autoSnapshot = clone(p);
+          markAllAuto();
+          syncForm();
+          flashFields();
+          showToast(`Auto-filled "${p.label}"`);
+        });
+        wrap.appendChild(b);
+      });
+    }
+
+    function renderCategories() {
+      const wrap = document.getElementById('categoryChips');
+      wrap.innerHTML = '';
+      ALL_CATEGORIES.forEach(cat => {
+        const active = state.current.categories.includes(cat);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = active
+          ? 'rounded-full border border-amber-700 bg-amber-800 px-3 py-1 text-xs font-semibold text-white'
+          : 'rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100';
+        b.textContent = cat;
+        b.addEventListener('click', () => {
+          state.current.categories = active
+            ? state.current.categories.filter(c => c !== cat)
+            : [...state.current.categories, cat];
+          renderCategories();
+        });
+        wrap.appendChild(b);
+      });
+    }
+
+    function renderStops() {
+      const wrap = document.getElementById('stopsList');
+      wrap.innerHTML = '';
+      if (!state.current.stops.length) {
+        wrap.innerHTML = '<div class="rounded-xl border border-dashed border-stone-300 p-4 text-center text-xs text-stone-500">No intermediate stops yet. Click "+ Manual stop" or search above.</div>';
+        return;
+      }
+      state.current.stops.forEach((s, i) => {
+        const card = document.createElement('div');
+        card.className = 'rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-stone-700">Stop ${i + 1}</span>
+            <button data-del-stop="${i}" class="text-xs font-semibold text-rose-600 hover:underline">Remove</button>
+          </div>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input data-sfield="name" data-idx="${i}" type="text" value="${escapeHtml(s.name)}" placeholder="Stop name" class="rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs" />
+            <input data-sfield="type" data-idx="${i}" type="text" value="${escapeHtml(s.type)}" placeholder="attraction" class="rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs" />
+            <input data-sfield="address" data-idx="${i}" type="text" value="${escapeHtml(s.address)}" placeholder="Address" class="sm:col-span-2 rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs" />
+            <input data-sfield="lat" data-idx="${i}" type="text" value="${escapeHtml(s.lat)}" placeholder="Lat" class="rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs" />
+            <input data-sfield="lng" data-idx="${i}" type="text" value="${escapeHtml(s.lng)}" placeholder="Lng" class="rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs" />
+          </div>
+        `;
+        wrap.appendChild(card);
+      });
+
+      wrap.querySelectorAll('[data-sfield]').forEach(el => {
+        el.addEventListener('input', e => {
+          state.current.stops[+e.target.dataset.idx][e.target.dataset.sfield] = e.target.value;
+        });
+      });
+      wrap.querySelectorAll('[data-del-stop]').forEach(el => {
+        el.addEventListener('click', e => {
+          state.current.stops.splice(+e.target.dataset.delStop, 1);
+          renderStops();
+          updateKpis();
+        });
+      });
+    }
+
+    function updateFieldBadge(key) {
+      const b = document.querySelector(`[data-badge="${key}"]`);
+      if (!b) return;
+      const src = state.fieldSource[key];
+      if (!src) { b.classList.add('hidden'); return; }
+      b.classList.remove('hidden', 'badge-auto', 'badge-edited');
+      b.classList.add(src === 'edited' ? 'badge-edited' : 'badge-auto');
+      b.textContent = src === 'edited' ? 'Edited' : 'Auto-filled';
+    }
+
+    function updateKpis() {
+      document.getElementById('kpiDistance').textContent = state.current.distanceKm ? `${state.current.distanceKm} km` : '—';
+      document.getElementById('kpiDuration').textContent = state.current.driveTime || '—';
+      document.getElementById('kpiStops').textContent = `${state.current.stops.length} stop${state.current.stops.length === 1 ? '' : 's'}`;
+      const edits = Object.values(state.fieldSource).filter(v => v === 'edited').length;
+      const autos = Object.values(state.fieldSource).filter(v => v === 'auto').length;
+      document.getElementById('kpiStatus').textContent = edits ? `${autos} auto · ${edits} edited` : `${autos} auto-filled`;
+      const rb = document.getElementById('reviewBadgeCount');
+      rb.textContent = edits;
+      rb.classList.toggle('hidden', edits === 0);
+      document.getElementById('publishedCount').textContent = state.publishedTours.length;
+    }
+
+    function syncForm() {
+      FIELD_META.forEach(({ key }) => {
+        const el = document.querySelector(`[data-field="${key}"]`);
+        if (el) el.value = state.current[key] ?? '';
+        updateFieldBadge(key);
+      });
+      document.getElementById('nightsLabel').textContent = Math.max(0, (parseInt(state.current.days, 10) || 1) - 1);
+      document.getElementById('optBestRoute').checked = !!state.current.options.bestRoute;
+      document.getElementById('optParking').checked = !!state.current.options.parking;
+      document.getElementById('optEvRoute').checked = !!state.current.options.evRoute;
+      document.getElementById('optHotels').checked = !!state.current.options.hotels;
+      renderCategories();
+      renderStops();
+      updateKpis();
+    }
+
+    function renderReview() {
+      const table = document.getElementById('reviewFieldTable');
+      table.innerHTML = '';
+      FIELD_META.forEach(({ key, label }) => {
+        const src = state.fieldSource[key] || 'auto';
+        const row = document.createElement('div');
+        row.className = 'flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3';
+        row.innerHTML = `
+          <div class="flex items-center gap-2 sm:w-36 shrink-0">
+            <span class="text-xs font-semibold text-stone-600">${label}</span>
+            <span class="rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${src === 'edited' ? 'badge-edited' : 'badge-auto'}">${src === 'edited' ? 'Edited' : 'Auto'}</span>
+          </div>
+          <input data-rkey="${key}" type="text" value="${escapeHtml(String(state.current[key] ?? ''))}" class="w-full rounded-lg border border-transparent bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-900 hover:border-stone-300 focus:border-amber-700 focus:bg-white focus:outline-none" />
+        `;
+        table.appendChild(row);
+      });
+      table.querySelectorAll('[data-rkey]').forEach(el => {
+        el.addEventListener('input', e => {
+          const k = e.target.dataset.rkey;
+          state.current[k] = e.target.value;
+          state.fieldSource[k] = String(state.current[k]) === String(state.autoSnapshot[k]) ? 'auto' : 'edited';
+          syncForm();
+          renderPreview();
+        });
+      });
+      renderPreview();
+    }
+
+    function renderPreview() {
+      const c = state.current;
+      document.getElementById('previewTitle').textContent = c.title || 'Untitled';
+      document.getElementById('previewSubtitle').textContent = `${c.origin} → ${c.destination} · ${c.days}D/${Math.max(0, c.days - 1)}N · ${c.distanceKm || '—'} km`;
+      const offerBadge = document.getElementById('previewOfferBadge');
+      const offerBox = document.getElementById('previewOfferBox');
+      if (c.discountPct || c.offerTitle) {
+        offerBadge.textContent = c.discountPct ? `${c.discountPct}% OFF` : 'OFFER';
+        offerBadge.classList.remove('hidden');
+        offerBox.innerHTML = `<strong>${escapeHtml(c.offerTitle || 'Special Offer')}</strong>${c.offerDesc ? ' — ' + escapeHtml(c.offerDesc) : ''}`;
+        offerBox.classList.remove('hidden');
+      } else {
+        offerBadge.classList.add('hidden');
+        offerBox.classList.add('hidden');
+      }
+      document.getElementById('previewStops').innerHTML = c.stops.map((s, i) => `
+        <div class="rounded-lg border border-stone-100 bg-stone-50 px-3 py-2 text-xs">
+          <strong>${i + 1}. ${escapeHtml(s.name || 'Stop')}</strong> <span class="text-stone-500">(${escapeHtml(s.type || 'attraction')})</span>
+          <div class="text-[11px] text-stone-500">${escapeHtml(s.address || '')} ${s.lat && s.lng ? `· ${s.lat}, ${s.lng}` : ''}</div>
+        </div>
+      `).join('');
+      document.getElementById('previewNotes').textContent = c.notes || 'No road notes.';
+    }
+
+    function renderPublished() {
+      const grid = document.getElementById('publishedGrid');
+      grid.innerHTML = '';
+      state.publishedTours.forEach((t, idx) => {
+        const card = document.createElement('div');
+        card.className = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm';
+        card.innerHTML = `
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">${escapeHtml(t.status || 'Live')}</span>
+            <span class="text-stone-400">${escapeHtml(t.publishedAt || '')}</span>
+          </div>
+          <h3 class="mt-2 text-sm font-bold text-stone-900">${escapeHtml(t.title)}</h3>
+          <p class="text-xs text-stone-500">${escapeHtml(t.origin)} → ${escapeHtml(t.destination)} · ${(t.stops || []).length} stops</p>
+          <button data-reopen="${idx}" class="mt-3 w-full rounded-lg bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-900">Re-open &amp; Edit</button>
+        `;
+        grid.appendChild(card);
+      });
+      grid.querySelectorAll('[data-reopen]').forEach(b => {
+        b.addEventListener('click', e => {
+          state.current = clone(state.publishedTours[+e.target.dataset.reopen]);
+          state.autoSnapshot = clone(state.current);
+          markAllAuto();
+          syncForm();
+          switchTab('builder');
+        });
+      });
+    }
+
+    function autoFillFromPrompt(text) {
+      const q = (text || '').toLowerCase();
+      let base = q.includes('chikmagalur') || q.includes('belur') ? clone(PRESETS[1])
+        : q.includes('nandi') ? clone(PRESETS[2])
+        : clone(PRESETS[0]);
+      const pct = q.match(/(\d+)\s*%/);
+      if (pct) {
+        base.discountPct = pct[1];
+        base.offerTitle = base.offerTitle || 'Early Bird Offer';
+      }
+      if (q.includes('ev')) base.options.evRoute = true;
+      state.current = base;
+      state.autoSnapshot = clone(base);
+      markAllAuto();
+      syncForm();
+      flashFields();
+      showToast('Auto-filled all Road Trip fields including Offer & Stops!');
+    }
+
+    function copyText(text, label) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(label)).catch(() => fallbackCopy(text, label));
+      } else fallbackCopy(text, label);
+    }
+    function fallbackCopy(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); showToast(label); } catch (_) { showToast('Copy manually.'); }
+      document.body.removeChild(ta);
+    }
+
+    // Bind events
+    document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('[data-field]').forEach(el => {
+      el.addEventListener('input', e => {
+        const k = e.target.dataset.field;
+        state.current[k] = e.target.value;
+        state.fieldSource[k] = String(state.current[k]) === String(state.autoSnapshot[k]) ? 'auto' : 'edited';
+        updateFieldBadge(k);
+        updateKpis();
+      });
+    });
+    document.getElementById('btnDaysDec').addEventListener('click', () => { state.current.days = Math.max(1, (+state.current.days || 1) - 1); syncForm(); });
+    document.getElementById('btnDaysInc').addEventListener('click', () => { state.current.days = Math.min(14, (+state.current.days || 1) + 1); syncForm(); });
+    document.getElementById('btnAddStop').addEventListener('click', () => {
+      state.current.stops.push({ name: '', type: 'attraction', address: '', lat: '', lng: '' });
+      renderStops();
+      updateKpis();
+    });
+    document.getElementById('btnSearchStop').addEventListener('click', () => {
+      const q = document.getElementById('stopSearchInput').value.trim();
+      if (!q) { showToast('Type a stop name first.'); return; }
+      state.current.stops.push({ name: q, type: 'attraction', address: `${q}, Karnataka`, lat: '', lng: '' });
+      document.getElementById('stopSearchInput').value = '';
+      renderStops();
+      updateKpis();
+      showToast(`Added "${q}" to intermediate stops.`);
+    });
+    document.getElementById('btnAutoFillPrompt').addEventListener('click', () => autoFillFromPrompt(document.getElementById('quickPromptInput').value));
+    document.getElementById('btnGoReview').addEventListener('click', () => switchTab('review'));
+    document.getElementById('btnSideReview').addEventListener('click', () => switchTab('review'));
+    document.getElementById('btnBackToBuilder').addEventListener('click', () => switchTab('builder'));
+    document.getElementById('btnNewTourFromPublished').addEventListener('click', () => switchTab('builder'));
+    document.getElementById('btnQuickSqlJump').addEventListener('click', () => switchTab('sqlfix'));
+    document.getElementById('btnResetToAuto').addEventListener('click', () => { state.current = clone(state.autoSnapshot); markAllAuto(); syncForm(); renderReview(); showToast('Reset edits.'); });
+    document.getElementById('btnClearForm').addEventListener('click', () => {
+      state.current = { title: '', origin: 'Bengaluru', destination: '', highway: '', days: 1, distanceKm: '', driveTime: '', offerTitle: '', offerDesc: '', discountPct: '', notes: '', categories: [], options: { bestRoute: true, parking: true, evRoute: false, hotels: false }, stops: [] };
+      state.autoSnapshot = clone(state.current);
+      state.fieldSource = {};
+      syncForm();
+    });
+    document.getElementById('btnCopyJson').addEventListener('click', () => copyText(JSON.stringify(state.current, null, 2), 'Copied Road Trip JSON!'));
+    document.getElementById('btnCopySqlFix').addEventListener('click', () => copyText(document.getElementById('sqlFixBlock').textContent, 'Copied SQL fix for road_trips!'));
+    document.getElementById('btnPublishTour').addEventListener('click', () => {
+      if (!state.current.title.trim()) { showToast('Add a Trip Title first.'); return; }
+      state.publishedTours.unshift({ ...clone(state.current), publishedAt: 'Just now', status: 'Live' });
+      updateKpis();
+      switchTab('published');
+      showToast('Published Road Trip (preview mode)!');
+    });
+    document.getElementById('fileImportInput').addEventListener('change', e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = ev => { autoFillFromPrompt(String(ev.target.result || '')); };
+      r.readAsText(f);
+      e.target.value = '';
+    });
+
+    markAllAuto();
+    renderPresets();
+    syncForm();
+  </script>
+</body>
+</html>
