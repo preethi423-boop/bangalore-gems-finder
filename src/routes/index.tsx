@@ -51,6 +51,7 @@ import { PlacePhotos } from "@/components/PlacePhotos";
 import { AccountMenu } from "@/components/AccountMenu";
 import { FavoritesSheet } from "@/components/FavoritesSheet";
 import { SavedTourPlansSheet } from "@/components/SavedTourPlansSheet";
+import { RoadTripsTodayPopup } from "@/components/RoadTripsTodayPopup";
 import { PromoStrip } from "@/components/PromoStrip";
 import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
@@ -3399,6 +3400,9 @@ function Index() {
         onControlledOpenChange={setSavedPlansOpen}
         hideTrigger
       />
+
+      {/* Floating Road Trips Today Popup & Bubble */}
+      <RoadTripsTodayPopup />
 
       {/* Fixed Mobile Bottom Navigation Bar */}
       {!fullMap ? (
