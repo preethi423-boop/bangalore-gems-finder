@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { AdminPlaceSearchPicker } from "@/components/AdminPlaceSearchPicker";
 
 async function getAccessToken(): Promise<string> {
   const {
@@ -369,6 +370,21 @@ export function AdminRoadTripsPanel() {
             />
           </div>
 
+          <div className="space-y-1.5 sm:col-span-3 rounded-xl border border-border/70 bg-background/50 p-3">
+            <Label className="text-xs font-semibold">Search Starting Location (auto-fills name &amp; coordinates)</Label>
+            <AdminPlaceSearchPicker
+              placeholder="Search starting point (e.g. Bengaluru, Majestic)..."
+              buttonLabel="Set Start"
+              onSelectPlace={(place) =>
+                setForm((prev) => ({
+                  ...prev,
+                  startingLocation: place.name,
+                  startingLat: String(place.lat),
+                  startingLng: String(place.lng),
+                }))
+              }
+            />
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="rt-start">Starting location</Label>
             <Input
@@ -404,6 +420,21 @@ export function AdminRoadTripsPanel() {
             />
           </div>
 
+          <div className="space-y-1.5 sm:col-span-3 rounded-xl border border-border/70 bg-background/50 p-3">
+            <Label className="text-xs font-semibold">Search Destination (auto-fills name &amp; coordinates)</Label>
+            <AdminPlaceSearchPicker
+              placeholder="Search destination (e.g. Kabini Backwaters, Ooty)..."
+              buttonLabel="Set Dest"
+              onSelectPlace={(place) =>
+                setForm((prev) => ({
+                  ...prev,
+                  destination: place.name,
+                  latitude: String(place.lat),
+                  longitude: String(place.lng),
+                }))
+              }
+            />
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="rt-dest">Destination</Label>
             <Input
@@ -566,7 +597,7 @@ export function AdminRoadTripsPanel() {
         {/* Stops */}
         <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3">
           <div className="flex items-center justify-between gap-2">
-            <Label className="text-xs font-semibold">Intermediate stops</Label>
+            <Label className="text-xs font-semibold">Intermediate stops (search to add)</Label>
             <Button
               type="button"
               variant="outline"
@@ -574,9 +605,33 @@ export function AdminRoadTripsPanel() {
               className="h-7 gap-1 text-xs"
               onClick={() => setForm({ ...form, stops: [...form.stops, { ...EMPTY_STOP }] })}
             >
-              <Plus className="size-3" /> Add stop
+              <Plus className="size-3" /> Manual stop
             </Button>
           </div>
+          <AdminPlaceSearchPicker
+            placeholder="Search a stop to add to route (e.g. Ranganathittu, Bandipur)..."
+            buttonLabel="Add Stop"
+            onSelectPlace={(place) =>
+              setForm((prev) => {
+                const cleaned = prev.stops.filter(
+                  (s) => s.stopName.trim() || s.latitude.trim() || s.longitude.trim(),
+                );
+                return {
+                  ...prev,
+                  stops: [
+                    ...cleaned,
+                    {
+                      stopName: place.name,
+                      stopType: place.primaryType || "attraction",
+                      address: place.address || "",
+                      latitude: String(place.lat),
+                      longitude: String(place.lng),
+                    },
+                  ],
+                };
+              })
+            }
+          />
           {form.stops.map((s, idx) => (
             <div key={idx} className="grid gap-2 rounded-lg border border-border/70 bg-card p-2 sm:grid-cols-12">
               <Input
