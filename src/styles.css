@@ -226,3 +226,39 @@
       rgba(255, 255, 255, 0.98) 100%
     );
 }
+
+/* Road Trips Today floating bubble & popup entrance animations */
+@keyframes rt-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes rt-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+.rt-float-bubble {
+  animation: rt-float 3.4s ease-in-out infinite;
+}
+
+.rt-pop-in {
+  animation: rt-pop-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rt-float-bubble,
+  .rt-pop-in {
+    animation: none;
+  }
+}
