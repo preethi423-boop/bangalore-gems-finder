@@ -3341,6 +3341,7 @@ function Index() {
             floatingControlsClassName={
               fullMap ? "right-3 top-3 lg:top-auto lg:bottom-8" : "right-3 top-3 lg:top-auto lg:bottom-6"
             }
+            extraFloatingControl={<RoadTripsTodayPopup variant="mapControl" />}
           />
         </div>
 
@@ -3401,8 +3402,7 @@ function Index() {
         hideTrigger
       />
 
-      {/* Floating Road Trips Today Popup & Bubble */}
-      <RoadTripsTodayPopup />
+
 
       {/* Fixed Mobile Bottom Navigation Bar */}
       {!fullMap ? (
