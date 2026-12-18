@@ -6,6 +6,7 @@ import {
   Car,
   CheckCircle2,
   ExternalLink,
+  FileCode2,
   Loader2,
   Pencil,
   Plus,
@@ -39,6 +40,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { AdminPlaceSearchPicker } from "@/components/AdminPlaceSearchPicker";
+import { CoverImageUploadField } from "@/components/admin/CoverImageUploadField";
+import {
+  HtmlGuideUploadModal,
+  type HtmlGuidePublishPayload,
+} from "@/components/admin/HtmlGuideUploadModal";
 import {
   EasyTripCreatorModal,
   type EasyTripFormState,
@@ -131,6 +137,7 @@ export function AdminRoadTripsPanel() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [showEasyTripModal, setShowEasyTripModal] = useState(false);
+  const [showHtmlGuideModal, setShowHtmlGuideModal] = useState(false);
 
   const tripsQuery = useQuery({
     queryKey: ["admin", "road-trips"],
@@ -339,6 +346,14 @@ export function AdminRoadTripsPanel() {
             >
               <Sparkles className="size-3.5" /> Easy Trip Creator
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 bg-teal-700 text-white hover:bg-teal-800"
+              onClick={() => setShowHtmlGuideModal(true)}
+            >
+              <FileCode2 className="size-3.5" /> Upload HTML Guide
+            </Button>
             {editingId ? (
               <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
                 <X className="size-4" /> Cancel edit
@@ -524,13 +539,12 @@ export function AdminRoadTripsPanel() {
             />
           </div>
 
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="rt-img">Cover image URL (optional)</Label>
-            <Input
+          <div className="sm:col-span-2">
+            <CoverImageUploadField
               id="rt-img"
-              placeholder="https://..."
+              label="Cover image (upload or URL)"
               value={form.coverImage}
-              onChange={(e) => setForm({ ...form, coverImage: e.target.value })}
+              onChange={(val) => setForm({ ...form, coverImage: val })}
             />
           </div>
           <div className="space-y-1.5">
@@ -913,6 +927,40 @@ export function AdminRoadTripsPanel() {
 
           setStatusMessage("Road trip published! It now appears in Road Trips Today.");
           resetForm();
+          invalidate();
+        }}
+      />
+
+      <HtmlGuideUploadModal
+        open={showHtmlGuideModal}
+        onClose={() => setShowHtmlGuideModal(false)}
+        onPublishGuide={async (payload: HtmlGuidePublishPayload) => {
+          const accessToken = await getAccessToken();
+          await createFn({
+            data: {
+              accessToken,
+              title: payload.title,
+              description: payload.description,
+              startingLocation: payload.startingLocation,
+              startingLat: payload.startingLat,
+              startingLng: payload.startingLng,
+              destination: payload.destination,
+              latitude: payload.latitude,
+              longitude: payload.longitude,
+              totalDistanceKm: payload.totalDistanceKm,
+              estimatedDurationMinutes: payload.estimatedDurationMinutes,
+              coverImage: payload.coverImage,
+              category: payload.category,
+              isSpecialTrip: payload.isSpecialTrip,
+              isActive: payload.isActive,
+              evFriendly: payload.evFriendly,
+              seatAvailability: null,
+              sortOrder: 0,
+              stops: payload.stops,
+              offer: null,
+            },
+          });
+          setStatusMessage(`Added "${payload.title}" from HTML guide to Road Trips Today.`);
           invalidate();
         }}
       />
