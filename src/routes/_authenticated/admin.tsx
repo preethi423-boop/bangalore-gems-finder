@@ -15,6 +15,7 @@ import { AdminPromoCodesPanel } from "@/components/AdminPromoCodesPanel";
 import { AdminDeletionRequestsPanel } from "@/components/AdminDeletionRequestsPanel";
 import { AdminNotificationsPanel } from "@/components/AdminNotificationsPanel";
 import { AdminDemoVideosPanel } from "@/components/AdminDemoVideosPanel";
+import { AdminSeasonalToursPanel } from "@/components/AdminSeasonalToursPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -174,6 +175,7 @@ function AdminPage() {
             <TabsTrigger value="free-users">Free users</TabsTrigger>
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
             <TabsTrigger value="demo-videos">Demo videos</TabsTrigger>
+            <TabsTrigger value="seasonal-tours">Seasonal tours</TabsTrigger>
             <TabsTrigger value="promo-codes">Promo codes</TabsTrigger>
             <TabsTrigger value="deletion-requests">Deletion requests</TabsTrigger>
             <TabsTrigger value="promotions">Promotions</TabsTrigger>
@@ -183,6 +185,7 @@ function AdminPage() {
           <TabsContent value="free-users" className="mt-5"><AdminFreeUsersPanel /></TabsContent>
           <TabsContent value="notifications" className="mt-5"><AdminNotificationsPanel /></TabsContent>
           <TabsContent value="demo-videos" className="mt-5"><AdminDemoVideosPanel /></TabsContent>
+          <TabsContent value="seasonal-tours" className="mt-5"><AdminSeasonalToursPanel /></TabsContent>
           <TabsContent value="promo-codes"><AdminPromoCodesPanel /></TabsContent>
           <TabsContent value="deletion-requests" className="mt-5"><AdminDeletionRequestsPanel /></TabsContent>
           <TabsContent value="promotions" className="max-w-2xl">
