@@ -1,15 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   Compass,
+  ExternalLink,
   Hotel,
   IndianRupee,
+  Loader2,
+  Lock,
   MapPin,
   Navigation,
   ParkingCircle,
   Route as RouteIcon,
+  Share2,
+  Smartphone,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -19,9 +27,14 @@ import {
   SEASONAL_TOUR_PLANS,
   SEASON_OPTIONS,
   TOUR_GROUP_OPTIONS,
+  getTourAppDeepLink,
+  getTourShareUrl,
+  isAllowedTourHost,
   saveSeasonalTourAction,
+  shareTourPlan,
   type SeasonalTourPlan,
 } from "@/lib/seasonal-tours";
+import { getPublicSeasonalTourById } from "@/lib/seasonal-tours.functions";
 
 export const Route = createFileRoute("/seasonal-tour/$tourId")({
   head: ({ params }) => {
@@ -39,6 +52,7 @@ export const Route = createFileRoute("/seasonal-tour/$tourId")({
             ? `${tour.title} (${tour.days}D / ${tour.nights}N) in ${tour.region}. ${tour.stops.length} stops, full day-by-day itinerary, and 1-click map tour builder.`
             : "Seasonal tour itinerary and multi-stop map planner on Namma Spot.",
         },
+        { property: "og:url", content: getTourShareUrl(params.tourId) },
       ],
     };
   },
@@ -52,10 +66,81 @@ function formatInr(amount: number): string {
 function SeasonalTourDetailPage() {
   const { tourId } = Route.useParams();
   const navigate = useNavigate();
-  const tour: SeasonalTourPlan | undefined = SEASONAL_TOUR_PLANS.find(
+  const fetchTourById = useServerFn(getPublicSeasonalTourById);
+  const builtInTour: SeasonalTourPlan | undefined = SEASONAL_TOUR_PLANS.find(
     (t) => t.id === tourId,
   );
+
+  const remoteTourQuery = useQuery({
+    queryKey: ["seasonal-tour", "detail", tourId],
+    enabled: !builtInTour,
+    queryFn: () => fetchTourById({ data: { id: tourId } }),
+  });
+
+  const tour: SeasonalTourPlan | undefined =
+    builtInTour ?? remoteTourQuery.data ?? undefined;
   const [qty, setQty] = useState<number>(tour?.defaultQty ?? 2);
+  const [copied, setCopied] = useState(false);
+  const [allowedHost, setAllowedHost] = useState(true);
+
+  useEffect(() => {
+    setAllowedHost(isAllowedTourHost());
+  }, []);
+
+  useEffect(() => {
+    if (tour?.defaultQty) setQty(tour.defaultQty);
+  }, [tour?.defaultQty]);
+
+  const handleShare = async () => {
+    if (!tour) return;
+    const res = await shareTourPlan(tour);
+    if (res === "copied") {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  if (!allowedHost) {
+    const webUrl = getTourShareUrl(tourId);
+    const appUrl = getTourAppDeepLink(tourId);
+    return (
+      <main className="flex min-h-screen w-full items-center justify-center bg-background px-4 text-foreground">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+          <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <Lock className="size-5" />
+          </div>
+          <h1 className="mt-3 text-base font-semibold">Open exclusively in Namma Spot</h1>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            Shared tour plans can only be viewed on{" "}
+            <span className="font-semibold text-foreground">godinexus.com</span> or inside the{" "}
+            <span className="font-semibold text-foreground">Namma Spot</span> mobile app.
+          </p>
+          <div className="mt-5 flex flex-col gap-2">
+            <Button asChild size="sm" className="gap-1.5">
+              <a href={appUrl}>
+                <Smartphone className="size-4" />
+                Open in Namma Spot App
+              </a>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="gap-1.5">
+              <a href={webUrl}>
+                <ExternalLink className="size-4" />
+                Open on godinexus.com
+              </a>
+            </Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (!builtInTour && remoteTourQuery.isLoading) {
+    return (
+      <main className="flex min-h-screen w-full items-center justify-center bg-background text-muted-foreground">
+        <Loader2 className="size-5 animate-spin" />
+      </main>
+    );
+  }
 
   if (!tour) {
     return (
@@ -213,6 +298,26 @@ function SeasonalTourDetailPage() {
             </label>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5 text-xs"
+                title="Share tour (opens only on godinexus.com or Namma Spot app)"
+                onClick={() => void handleShare()}
+              >
+                {copied ? (
+                  <>
+                    <Check className="size-3.5 text-emerald-600" />
+                    Copied link
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="size-3.5" />
+                    Share
+                  </>
+                )}
+              </Button>
               <Button
                 type="button"
                 variant="outline"
