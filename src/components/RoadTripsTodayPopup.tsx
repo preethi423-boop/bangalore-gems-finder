@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -35,7 +36,7 @@ import {
 
 const DEFAULT_HERO_IMAGE = "/images/road-trip-hero.png";
 
-export function RoadTripsTodayPopup() {
+export function RoadTripsTodayPopup({ variant = "floating" }: { variant?: "floating" | "mapControl" } = {}) {
   const navigate = useNavigate();
   const { session } = useAuth();
   const listTripsFn = useServerFn(listRoadTripsToday);
@@ -174,44 +175,12 @@ export function RoadTripsTodayPopup() {
   const heroImage = featuredTrip?.coverImage?.trim() || DEFAULT_HERO_IMAGE;
   const activeOffer = featuredTrip?.offers?.[0] ?? null;
 
-  return (
-    <>
-      {/* Floating Circular Bubble on the right side of the map (matches reference) */}
-      {!open ? (
-        <button
-          type="button"
-          onClick={handleOpenBubble}
-          aria-label="Open Road Trips Today"
-          className="rt-float-bubble fixed bottom-[155px] right-3 z-30 flex flex-col items-center focus:outline-none md:bottom-24 md:right-5 lg:right-[445px] xl:right-[485px]"
-        >
-          <span className="relative flex size-[62px] items-center justify-center rounded-full border-[3px] border-white bg-amber-100 p-0 shadow-[0_12px_28px_-6px_rgba(30,27,75,0.5)]">
-            <img
-              src={heroImage}
-              alt="Road Trips Today"
-              className="size-full rounded-full object-cover"
-            />
-            <span className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full border-2 border-white bg-red-600 text-[10px] font-extrabold text-white shadow">
-              {specialCount > 0 ? specialCount : 1}
-            </span>
-          </span>
-          <span className="-mt-2.5 inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-indigo-700 via-violet-600 to-purple-600 px-3 py-1 text-[10px] font-bold leading-tight text-white shadow-[0_6px_16px_-4px_rgba(91,33,182,0.65)] ring-1 ring-white/40">
-            <span className="text-center">
-              Road Trips
-              <br />
-              Today
-            </span>
-            <ChevronRight className="size-3 shrink-0" />
-          </span>
-        </button>
-      ) : null}
-
-      {/* Floating Wooden-Sign Scenic Promotional Popup (matches reference mockup) */}
-      {open ? (
-        <div
-          role="dialog"
-          aria-label="Today's Special Road Trip"
-          className="rt-pop-in fixed inset-x-3 top-1/2 z-40 mx-auto max-w-[390px] -translate-y-1/2 md:inset-x-auto md:right-6 md:top-28 md:translate-y-0 lg:right-[445px] xl:right-[485px]"
-        >
+  const popupDialog = open ? (
+    <div
+      role="dialog"
+      aria-label="Today's Special Road Trip"
+      className="rt-pop-in fixed inset-x-3 top-1/2 z-50 mx-auto max-w-[390px] -translate-y-1/2 md:inset-x-auto md:right-6 md:top-28 md:translate-y-0 lg:right-[445px] xl:right-[485px]"
+    >
           <div className="relative pt-10 pb-6">
             {/* Decorative sun & mountain silhouette above wooden sign */}
             <div className="pointer-events-none absolute left-10 top-2 flex items-center text-amber-400">
@@ -362,8 +331,61 @@ export function RoadTripsTodayPopup() {
               </label>
             </div>
           </div>
-        </div>
+    </div>
+  ) : null;
+
+  return (
+    <>
+      {!open ? (
+        variant === "mapControl" ? (
+          <button
+            type="button"
+            onClick={handleOpenBubble}
+            aria-label="Open Road Trips Today"
+            title="Road Trips Today"
+            className="rt-float-bubble relative flex flex-col items-center focus:outline-none transition-transform hover:scale-105 active:scale-95"
+          >
+            <span className="relative flex size-9 sm:size-10 items-center justify-center rounded-full border-2 border-white bg-amber-100 p-0 shadow-[var(--shadow-float)] ring-1 ring-orange-300/80">
+              <img
+                src={heroImage}
+                alt="Road Trips Today"
+                className="size-full rounded-full object-cover"
+              />
+              <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border-[1.5px] border-white bg-red-600 text-[9px] font-extrabold text-white shadow">
+                {specialCount > 0 ? specialCount : 1}
+              </span>
+            </span>
+            <span className="-mt-1.5 inline-flex items-center rounded-full bg-gradient-to-r from-indigo-700 via-violet-600 to-purple-600 px-1.5 py-0.5 text-[8px] font-bold leading-none text-white shadow ring-1 ring-white/50">
+              Trips
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleOpenBubble}
+            aria-label="Open Road Trips Today"
+            className="rt-float-bubble fixed bottom-[155px] right-3 z-30 flex flex-col items-center focus:outline-none md:bottom-24 md:right-5 lg:right-[445px] xl:right-[485px]"
+          >
+            <span className="relative flex size-10 sm:size-11 items-center justify-center rounded-full border-2 border-white bg-amber-100 p-0 shadow-[0_8px_20px_-6px_rgba(30,27,75,0.5)]">
+              <img
+                src={heroImage}
+                alt="Road Trips Today"
+                className="size-full rounded-full object-cover"
+              />
+              <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border-[1.5px] border-white bg-red-600 text-[9px] font-extrabold text-white shadow">
+                {specialCount > 0 ? specialCount : 1}
+              </span>
+            </span>
+            <span className="-mt-1.5 inline-flex items-center rounded-full bg-gradient-to-r from-indigo-700 via-violet-600 to-purple-600 px-1.5 py-0.5 text-[8px] font-bold leading-none text-white shadow ring-1 ring-white/40">
+              Trips
+            </span>
+          </button>
+        )
       ) : null}
+
+      {popupDialog && typeof document !== "undefined"
+        ? createPortal(popupDialog, document.body)
+        : popupDialog}
     </>
   );
 }

@@ -137,6 +137,7 @@ type Props = {
   onToggleFavorite?: (p: PlaceLite) => void;
   enablePreviewCard?: boolean;
   floatingControlsClassName?: string;
+  extraFloatingControl?: ReactNode;
 };
 
 export function MapView({
@@ -160,6 +161,7 @@ export function MapView({
   onToggleFavorite,
   enablePreviewCard = false,
   floatingControlsClassName = "right-3 bottom-6",
+  extraFloatingControl,
 }: Props) {
   const el = useRef<HTMLDivElement | null>(null);
   const map = useRef<any>(null);
@@ -564,7 +566,7 @@ export function MapView({
 
       {/* Floating Circular White Map Controls matching the reference screenshot */}
       <div
-        className={`pointer-events-auto absolute z-20 flex flex-col gap-2 ${floatingControlsClassName}`}
+        className={`pointer-events-auto absolute z-20 flex flex-col items-center gap-2 ${floatingControlsClassName}`}
       >
         {onLocateMe ? (
           <button
@@ -614,6 +616,8 @@ export function MapView({
             {fullMap ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </button>
         ) : null}
+
+        {extraFloatingControl}
       </div>
 
       {/* Legacy standalone Satellite pill only when not using floating controls */}
