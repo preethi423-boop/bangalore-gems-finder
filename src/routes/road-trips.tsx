@@ -28,6 +28,7 @@ import {
   type RoadTripCategory,
 } from "@/lib/road-trips";
 import { listRoadTripsToday, trackRoadTripEvent } from "@/lib/road-trips.functions";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -43,7 +44,11 @@ export const Route = createFileRoute("/road-trips")({
       },
     ],
   }),
-  component: RoadTripsPage,
+  component: () => (
+    <SubscriptionGate>
+      <RoadTripsPage />
+    </SubscriptionGate>
+  ),
 });
 
 function haversineApproxKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -364,7 +369,8 @@ function RoadTripsPage() {
                           });
                         }}
                       >
-                        Plan This Road Trip
+                        <RouteIcon className="size-3.5" />
+                        View Tour Plan
                       </Button>
                     </div>
                   </div>

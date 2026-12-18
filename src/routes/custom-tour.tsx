@@ -26,6 +26,7 @@ import {
   Waves,
   Zap,
 } from "lucide-react";
+import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -63,6 +64,8 @@ type CustomTourSearchParams = {
   destAddress?: string;
   mode?: CustomTourRouteMode;
   ev?: string;
+  preloadPlan?: string;
+  planName?: string;
 };
 
 export const Route = createFileRoute("/custom-tour")({
@@ -77,8 +80,14 @@ export const Route = createFileRoute("/custom-tour")({
         ? search.mode
         : undefined,
     ev: typeof search.ev === "string" ? search.ev : undefined,
+    preloadPlan: typeof search.preloadPlan === "string" ? search.preloadPlan : undefined,
+    planName: typeof search.planName === "string" ? search.planName : undefined,
   }),
-  component: CustomTourPage,
+  component: () => (
+    <SubscriptionGate>
+      <CustomTourPage />
+    </SubscriptionGate>
+  ),
 });
 
 const BLR: Coordinates = { lat: 12.9716, lng: 77.5946 };
@@ -149,6 +158,7 @@ function openExternalGoogleMaps(
 function CustomTourPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
+  const access = useSearchAccess();
 
   // Resolve destination from URL search params or saved session draft
   const initialDraft = useMemo(() => loadCustomTourDraft(), []);
@@ -206,7 +216,7 @@ function CustomTourPage() {
   const [buildError, setBuildError] = useState<string | null>(null);
   const builtPlanActionsRef = useRef<HTMLDivElement | null>(null);
   const shouldScrollToActionsRef = useRef(false);
-  const [planName, setPlanName] = useState<string>("");
+  const [planName, setPlanName] = useState<string>(() => search.planName ?? "");
   const [savedPlans, setSavedPlans] = useState<SavedTourPlanRecord[]>(() =>
     listSavedTourPlans(),
   );
@@ -222,14 +232,25 @@ function CustomTourPage() {
     return serverKey || "";
   }, []);
 
-  // Load any previously saved custom plan for this destination
+  // Load any previously saved custom plan for this destination (including handoffs from Road Trips Today)
   useEffect(() => {
     if (!destination) return;
     const saved = loadCustomTourPlan();
-    if (saved && saved.destination.id === destination.id && selectedPlaces.length === 0) {
-      setSelectedPlaces(saved.selectedPlaces ?? []);
+    if (!saved || saved.destination.id !== destination.id) return;
+    if (selectedPlaces.length === 0 && saved.selectedPlaces?.length) {
+      setSelectedPlaces(saved.selectedPlaces);
     }
-  }, [destination?.id]);
+    if (saved.origin && !origin) {
+      setOrigin(saved.origin);
+    }
+    if ((search.preloadPlan === "1" || !builtPlan) && saved.plan) {
+      setBuiltPlan(saved.plan);
+      setBuiltPlanOrigin(saved.origin ?? null);
+      if (search.planName && !planName) {
+        setPlanName(search.planName);
+      }
+    }
+  }, [destination?.id, search.preloadPlan, search.planName]);
 
   // Discover all famous & must-visit places across all 5 categories
   const runDiscovery = useCallback(
@@ -265,10 +286,13 @@ function CustomTourPage() {
   );
 
   useEffect(() => {
-    if (destination) {
-      void runDiscovery(destination, routeMode);
+    if (!destination || access.isLoading) return;
+    if (!access.canSearch) {
+      setDiscoverError(null);
+      return;
     }
-  }, [destination?.id, routeMode]);
+    void runDiscovery(destination, routeMode);
+  }, [destination?.id, routeMode, access.isLoading, access.canSearch]);
 
   const handleSearchDestination = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -12,16 +12,21 @@ import {
   Clock,
   Compass,
   ExternalLink,
+  IndianRupee,
   Loader2,
   Lock,
+  Map as MapIcon,
   MapPin,
   Navigation,
   ParkingCircle,
+  Play,
   Plus,
   RefreshCw,
   Repeat,
   Route as RouteIcon,
+  Save,
   Share2,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
@@ -29,17 +34,25 @@ import {
   Zap,
 } from "lucide-react";
 import { MapView } from "@/components/MapView";
+import { useSearchAccess } from "@/components/SubscriptionGate";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   computeCustomTourRouteWithKey,
   getNearbyWithKey,
   type NearbyGroup,
-  type RouteResult,
+  type TourPlanResult,
 } from "@/lib/places-direct";
 import { getDefaultMapsKey, type PlaceLite } from "@/lib/places.functions";
 import { activeUserKey, effectiveMapsKey } from "@/lib/user-key";
 import { isAllowedTourHost } from "@/lib/seasonal-tours";
+import {
+  saveCustomTourDraft,
+  saveCustomTourPlan,
+  upsertSavedTourPlan,
+  type SavedCustomTourPlan,
+  type SavedTourPlanRecord,
+} from "@/lib/tour-route";
 import {
   formatDistanceKm,
   formatDurationMinutes,
@@ -78,24 +91,40 @@ function formatSecondsDuration(seconds?: number): string {
   return formatDurationMinutes(seconds / 60);
 }
 
+function mapTripStopsToPlaces(trip: RoadTrip): PlaceLite[] {
+  return trip.stops.map((s) => ({
+    id: s.placeId || s.id,
+    name: s.stopName,
+    address: s.address,
+    lat: s.latitude,
+    lng: s.longitude,
+    rating: 4.5,
+    primaryType: s.stopType,
+  }));
+}
+
 function RoadTripDetailPage() {
   const { tripId } = Route.useParams();
+  const navigate = useNavigate();
   const { session } = useAuth();
+  const access = useSearchAccess();
   const getTripFn = useServerFn(getRoadTripById);
   const saveTripFn = useServerFn(saveUserRoadTrip);
   const trackFn = useServerFn(trackRoadTripEvent);
 
   const [allowedHost, setAllowedHost] = useState(true);
   const [stops, setStops] = useState<PlaceLite[]>([]);
+  const [stopsInitializedForId, setStopsInitializedForId] = useState<string | null>(null);
   const [departureTime, setDepartureTime] = useState("06:30");
   const [isRoundTrip, setIsRoundTrip] = useState(false);
-  const [routeResult, setRouteResult] = useState<RouteResult | null>(null);
+  const [routeResult, setRouteResult] = useState<TourPlanResult | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [nearbyGroups, setNearbyGroups] = useState<NearbyGroup[]>([]);
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [activeNearbyTab, setActiveNearbyTab] = useState<string>("all");
   const [copied, setCopied] = useState(false);
+  const [isPlanSaved, setIsPlanSaved] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,17 +147,12 @@ function RoadTripDetailPage() {
         accessToken: session?.access_token,
       },
     });
-    setStops(
-      trip.stops.map((s) => ({
-        id: s.placeId || s.id,
-        name: s.stopName,
-        address: s.address,
-        lat: s.latitude,
-        lng: s.longitude,
-        rating: 4.5,
-        primaryType: s.stopType,
-      })),
-    );
+    setStops(mapTripStopsToPlaces(trip));
+    setStopsInitializedForId(trip.id);
+    setRouteResult(null);
+    setRouteError(null);
+    setIsPlanSaved(false);
+    setSavedNotice(null);
   }, [trip?.id]);
 
   const resolveKey = useCallback(async (): Promise<string> => {
@@ -138,69 +162,92 @@ function RoadTripDetailPage() {
     return serverKey || "";
   }, []);
 
-  const calculateRoadRoute = useCallback(async () => {
-    if (!trip) return;
-    setRouteLoading(true);
-    setRouteError(null);
-    try {
-      const key = await resolveKey();
-      if (!key) {
-        setRouteError("Google Maps API key is required to calculate driving directions.");
+  const calculateRoadRoute = useCallback(
+    async (stopsOverride?: PlaceLite[]) => {
+      if (!trip) return;
+      if (access.isLoading) return;
+      if (!access.canSearch) {
+        setRouteError(null);
         return;
       }
 
-      const origin = { lat: trip.startingLat, lng: trip.startingLng };
-      const destination: PlaceLite = {
-        id: `dest-${trip.id}`,
-        name: trip.destination,
-        address: trip.destination,
-        lat: trip.latitude,
-        lng: trip.longitude,
-        primaryType: "Destination",
-      };
+      const activeStops = stopsOverride ?? stops;
+      setRouteLoading(true);
+      setRouteError(null);
+      try {
+        const key = await resolveKey();
+        if (!key) {
+          setRouteError("Google Maps API key is required to calculate driving directions.");
+          return;
+        }
 
-      const selectedStops = isRoundTrip
-        ? [
-            ...stops,
-            {
-              id: `return-${trip.id}`,
-              name: `${trip.startingLocation} (Return)`,
-              address: trip.startingLocation,
-              lat: trip.startingLat,
-              lng: trip.startingLng,
-              primaryType: "Start",
-            },
-          ]
-        : stops;
+        const origin = { lat: trip.startingLat, lng: trip.startingLng };
+        const destination: PlaceLite = {
+          id: `dest-${trip.id}`,
+          name: trip.destination,
+          address: trip.destination,
+          lat: trip.latitude,
+          lng: trip.longitude,
+          primaryType: "Destination",
+        };
 
-      const plan = await computeCustomTourRouteWithKey(key, origin, destination, selectedStops, {
-        routeMode: "origin_to_destination",
-        includeEV: trip.evFriendly,
-        evIntervalKm: 150,
-        optimizeOrder: false,
-      });
+        const selectedStops = isRoundTrip
+          ? [
+              ...activeStops,
+              {
+                id: `return-${trip.id}`,
+                name: `${trip.startingLocation} (Return)`,
+                address: trip.startingLocation,
+                lat: trip.startingLat,
+                lng: trip.startingLng,
+                primaryType: "Start",
+              },
+            ]
+          : activeStops;
 
-      setRouteResult(plan);
-      void trackFn({
-        data: {
-          roadTripId: trip.id,
-          eventType: "route_plan",
-          accessToken: session?.access_token,
-        },
-      });
-    } catch (err) {
-      setRouteError(
-        err instanceof Error
-          ? err.message
-          : "Could not calculate driving route right now. Please try again.",
-      );
-    } finally {
-      setRouteLoading(false);
-    }
-  }, [trip, stops, isRoundTrip, resolveKey, trackFn, session?.access_token]);
+        const plan = await computeCustomTourRouteWithKey(key, origin, destination, selectedStops, {
+          routeMode: "origin_to_destination",
+          includeEV: trip.evFriendly,
+          evIntervalKm: 150,
+          optimizeOrder: false,
+        });
+
+        setRouteResult(plan);
+        void trackFn({
+          data: {
+            roadTripId: trip.id,
+            eventType: "route_plan",
+            accessToken: session?.access_token,
+          },
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not calculate driving route right now. Please try again.";
+        if (msg.toLowerCase().includes("access has ended")) {
+          setRouteError(null);
+        } else {
+          setRouteError(msg);
+        }
+      } finally {
+        setRouteLoading(false);
+      }
+    },
+    [
+      trip,
+      stops,
+      isRoundTrip,
+      access.isLoading,
+      access.canSearch,
+      resolveKey,
+      trackFn,
+      session?.access_token,
+    ],
+  );
 
   const loadNearbyAlongRoute = useCallback(async () => {
-    if (!trip) return;
+    if (!trip || access.isLoading || !access.canSearch) return;
     setNearbyLoading(true);
     try {
       const key = await resolveKey();
@@ -212,13 +259,110 @@ function RoadTripDetailPage() {
     } finally {
       setNearbyLoading(false);
     }
-  }, [trip, resolveKey]);
+  }, [trip, access.isLoading, access.canSearch, resolveKey]);
 
   useEffect(() => {
-    if (!trip) return;
-    void calculateRoadRoute();
+    if (!trip || stopsInitializedForId !== trip.id) return;
+    if (access.isLoading || !access.canSearch) return;
+    void calculateRoadRoute(mapTripStopsToPlaces(trip));
     void loadNearbyAlongRoute();
-  }, [trip?.id]);
+  }, [trip?.id, stopsInitializedForId, access.isLoading, access.canSearch]);
+
+  const buildSavedTourPayload = useCallback((): SavedCustomTourPlan | null => {
+    if (!trip) return null;
+    const destinationPlace: PlaceLite = {
+      id: `dest-${trip.id}`,
+      name: trip.destination,
+      address: trip.destination,
+      lat: trip.latitude,
+      lng: trip.longitude,
+      primaryType: "Destination",
+    };
+    const originCoord = { lat: trip.startingLat, lng: trip.startingLng };
+    const fallbackStops = stops.map((place, idx) => ({
+      kind: "place" as const,
+      place,
+      distanceAlongKm: Math.round(
+        ((trip.totalDistanceKm || 0) * (idx + 1)) / Math.max(1, stops.length + 1),
+      ),
+      rank: idx + 1,
+    }));
+
+    const distanceMeters =
+      routeResult?.distanceMeters ?? Math.round((trip.totalDistanceKm || 0) * 1000);
+    const durationSeconds =
+      routeResult?.durationSeconds ?? Math.round((trip.estimatedDurationMinutes || 0) * 60);
+
+    return {
+      id: `road-trip-${trip.id}`,
+      savedAt: new Date().toISOString(),
+      destination: destinationPlace,
+      origin: originCoord,
+      routeMode: "origin_to_destination",
+      startAtDestination: false,
+      selectedPlaces: stops,
+      includeEV: trip.evFriendly,
+      optimizeOrder: false,
+      plan: {
+        distanceMeters,
+        durationSeconds,
+        distanceText: routeResult?.distanceText ?? formatDistanceKm(trip.totalDistanceKm),
+        durationText:
+          routeResult?.durationText ?? formatDurationMinutes(trip.estimatedDurationMinutes),
+        polyline: routeResult?.polyline ?? "",
+        fareEstimates: routeResult?.fareEstimates ?? [],
+        tourStops: routeResult?.tourStops?.length ? routeResult.tourStops : fallbackStops,
+        topPlaces: routeResult?.topPlaces?.length ? routeResult.topPlaces : stops,
+        evStations: routeResult?.evStations ?? [],
+        evIntervalKm: routeResult?.evIntervalKm ?? 150,
+        includeEV: routeResult?.includeEV ?? trip.evFriendly,
+        includeAtDestination: routeResult?.includeAtDestination ?? false,
+        destinationSpots: routeResult?.destinationSpots ?? [],
+        isLongJourney: routeResult?.isLongJourney ?? durationSeconds > 10 * 3600,
+        hotelOptions: routeResult?.hotelOptions ?? [],
+        categories: routeResult?.categories ?? ["all"],
+        isCustom: true,
+        routeMode: "origin_to_destination",
+      },
+    };
+  }, [trip, stops, routeResult]);
+
+  const handleOpenCustomizePlan = useCallback(() => {
+    if (!trip) return;
+    const payload = buildSavedTourPayload();
+    if (payload) {
+      saveCustomTourDraft({
+        destination: payload.destination,
+        origin: payload.origin,
+        includeEV: payload.includeEV,
+        includeAtDestination: false,
+        routeMode: "origin_to_destination",
+      });
+      saveCustomTourPlan(payload, false);
+    }
+    void navigate({
+      to: "/custom-tour",
+      search: {
+        destId: `dest-${trip.id}`,
+        destName: trip.destination,
+        destLat: String(trip.latitude),
+        destLng: String(trip.longitude),
+        destAddress: trip.destination,
+        mode: "origin_to_destination",
+        ev: trip.evFriendly ? "1" : "0",
+        preloadPlan: "1",
+        planName: trip.title,
+      },
+    });
+  }, [trip, buildSavedTourPayload, navigate]);
+
+  const handleViewFullPlanOnMap = useCallback(() => {
+    const payload = buildSavedTourPayload();
+    if (payload) {
+      saveCustomTourPlan(payload, true);
+    }
+    void navigate({ to: "/" });
+  }, [buildSavedTourPayload, navigate]);
 
   const filteredNearbyPlaces = useMemo(() => {
     if (activeNearbyTab === "all") {
@@ -242,6 +386,7 @@ function RoadTripDetailPage() {
       [next[idx], next[target]] = [next[target], next[idx]];
       return next;
     });
+    setIsPlanSaved(false);
   };
 
   const addStop = (place: PlaceLite) => {
@@ -249,17 +394,40 @@ function RoadTripDetailPage() {
       if (prev.some((p) => p.id === place.id || p.name === place.name)) return prev;
       return [...prev, place];
     });
+    setIsPlanSaved(false);
   };
 
   const handleSaveTrip = async () => {
     if (!trip) return;
     setSavedNotice(null);
+
+    const payload = buildSavedTourPayload();
+    if (payload) {
+      saveCustomTourPlan(payload, false);
+      const record: SavedTourPlanRecord = {
+        id: payload.id,
+        name: trip.title,
+        kind: "custom",
+        savedAt: payload.savedAt,
+        destination: payload.destination,
+        origin: payload.origin,
+        routeMode: "origin_to_destination",
+        startAtDestination: false,
+        includeEV: payload.includeEV,
+        optimizeOrder: false,
+        selectedPlaces: payload.selectedPlaces,
+        plan: payload.plan,
+      };
+      upsertSavedTourPlan(record);
+    }
+
     try {
       const {
         data: { session: s },
       } = await supabase.auth.getSession();
       if (!s?.access_token) {
-        setSavedNotice("Sign in to save this road trip to your account.");
+        setIsPlanSaved(true);
+        setSavedNotice("Tour plan saved to My Saved Plans on this device!");
         return;
       }
       await saveTripFn({
@@ -292,9 +460,15 @@ function RoadTripDetailPage() {
       void trackFn({
         data: { roadTripId: trip.id, eventType: "save", accessToken: s.access_token },
       });
-      setSavedNotice("Road trip saved to your account!");
+      setIsPlanSaved(true);
+      setSavedNotice("Road trip saved to your account & My Saved Plans!");
     } catch (err) {
-      setSavedNotice(err instanceof Error ? err.message : "Could not save trip.");
+      setIsPlanSaved(true);
+      setSavedNotice(
+        err instanceof Error
+          ? `Saved locally (${err.message})`
+          : "Tour plan saved to My Saved Plans!",
+      );
     }
   };
 
@@ -316,7 +490,8 @@ function RoadTripDetailPage() {
     const dest = isRoundTrip ? origin : `${trip.latitude},${trip.longitude}`;
     const waypointsList = stops.map((s) => `${s.lat},${s.lng}`);
     if (isRoundTrip) waypointsList.push(`${trip.latitude},${trip.longitude}`);
-    const wp = waypointsList.length > 0 ? `&waypoints=${encodeURIComponent(waypointsList.join("|"))}` : "";
+    const wp =
+      waypointsList.length > 0 ? `&waypoints=${encodeURIComponent(waypointsList.join("|"))}` : "";
     const url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}${wp}&travelmode=driving`;
     window.open(url, "_blank", "noopener,noreferrer");
   };
@@ -376,6 +551,17 @@ function RoadTripDetailPage() {
     ? formatSecondsDuration(routeResult.durationSeconds)
     : formatDurationMinutes(trip.estimatedDurationMinutes);
 
+  const displayedTourStops = routeResult?.tourStops?.length
+    ? routeResult.tourStops
+    : stops.map((place, idx) => ({
+        kind: "place" as const,
+        place,
+        distanceAlongKm: Math.round(
+          ((trip.totalDistanceKm || 0) * (idx + 1)) / Math.max(1, stops.length + 1),
+        ),
+        rank: idx + 1,
+      }));
+
   return (
     <main className="min-h-screen w-full bg-background text-foreground">
       <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
@@ -394,13 +580,47 @@ function RoadTripDetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-1.5">
-            <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => void handleShare()}>
-              {copied ? <Check className="size-3.5 text-emerald-600" /> : <Share2 className="size-3.5" />}
-              <span className="hidden sm:inline">{copied ? "Copied" : "Share"}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="hidden h-8 gap-1 text-xs md:inline-flex"
+              onClick={() => {
+                document.getElementById("tour-plan-view")?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              <RouteIcon className="size-3.5 text-orange-600" />
+              View Tour Plan
             </Button>
-            <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => void handleSaveTrip()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="hidden h-8 gap-1 border-primary/50 text-xs text-primary hover:bg-primary/10 sm:inline-flex"
+              onClick={handleOpenCustomizePlan}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              Customise Plan
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1 text-xs"
+              onClick={() => void handleShare()}
+            >
+              {copied ? <Check className="size-3.5 text-emerald-600" /> : <Share2 className="size-3.5" />}
+              <span className="hidden lg:inline">{copied ? "Copied" : "Share"}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1 text-xs"
+              onClick={() => void handleSaveTrip()}
+            >
               <Bookmark className="size-3.5" />
-              <span className="hidden sm:inline">Save</span>
+              <span className="hidden lg:inline">Save</span>
             </Button>
             <Button
               type="button"
@@ -415,9 +635,29 @@ function RoadTripDetailPage() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-4 px-4 pb-16 pt-4 lg:grid-cols-12">
-        {/* Left: Overview + Map + Stops */}
+      <div className="mx-auto grid max-w-6xl gap-4 px-4 pb-24 pt-4 sm:pb-16 lg:grid-cols-12">
+        {/* Left: Overview + View Tour Plan + Map + Stops */}
         <div className="space-y-4 lg:col-span-7">
+          {!access.isLoading && !access.canSearch ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-50 p-3.5 text-xs text-amber-950">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">Live route recalculation &amp; nearby discovery require active access</p>
+                <p className="mt-0.5 text-[11px] text-amber-900/80">
+                  You can still view this road trip&apos;s planned stops and start navigation in Google Maps, or subscribe to unlock live route calculation and EV/parking search.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 shrink-0 bg-amber-600 text-xs text-white hover:bg-amber-700"
+                onClick={access.openPremiumSearchPopup}
+              >
+                <Sparkles className="mr-1 size-3.5" />
+                Subscribe
+              </Button>
+            </div>
+          ) : null}
+
           <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-1.5">
               {trip.isSpecialTrip ? (
@@ -503,17 +743,29 @@ function RoadTripDetailPage() {
                 <Repeat className="size-3.5" />
                 {isRoundTrip ? "Round trip enabled" : "One-way trip"}
               </button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 gap-1.5 text-xs"
-                onClick={() => void calculateRoadRoute()}
-                disabled={routeLoading}
-              >
-                <RefreshCw className={`size-3.5 ${routeLoading ? "animate-spin" : ""}`} />
-                Recalculate Route
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => void calculateRoadRoute()}
+                  disabled={routeLoading || !access.canSearch}
+                >
+                  <RefreshCw className={`size-3.5 ${routeLoading ? "animate-spin" : ""}`} />
+                  Recalculate Route
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={handleOpenCustomizePlan}
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  Customise Plan
+                </Button>
+              </div>
             </div>
             {routeError ? (
               <p className="mt-2 text-xs text-destructive">{routeError}</p>
@@ -522,6 +774,187 @@ function RoadTripDetailPage() {
               <p className="mt-2 text-xs font-medium text-emerald-700">{savedNotice}</p>
             ) : null}
           </div>
+
+          {/* Complete Tour Plan View (mirrors the Customised Tour Plan flow) */}
+          <section
+            id="tour-plan-view"
+            className="scroll-mt-20 rounded-2xl border-2 border-primary/35 bg-card p-4 shadow-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={isPlanSaved ? "default" : "secondary"} className="gap-1">
+                    {isPlanSaved ? (
+                      <>
+                        <Check className="size-3" />
+                        Saved Tour Plan
+                      </>
+                    ) : routeLoading ? (
+                      <>
+                        <Loader2 className="size-3 animate-spin" />
+                        Building Live Route…
+                      </>
+                    ) : (
+                      <>
+                        <RouteIcon className="size-3" />
+                        Tour Plan Ready
+                      </>
+                    )}
+                  </Badge>
+                  <Badge variant="outline" className="text-[10px]">
+                    {trip.startingLocation} → {trip.destination}
+                  </Badge>
+                </div>
+                <h2 className="mt-2 text-base font-semibold sm:text-lg">
+                  Your Complete Tour Plan
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {stops.length} {stops.length === 1 ? "stop" : "stops"}
+                  {routeResult?.evStations?.length
+                    ? ` · ${routeResult.evStations.length} EV ${routeResult.evStations.length === 1 ? "station" : "stations"}`
+                    : trip.evFriendly
+                      ? " · EV-friendly route"
+                      : ""}
+                  {departureTime ? ` · Departure ${departureTime}` : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold">
+                <span className="inline-flex items-center gap-1">
+                  <RouteIcon className="size-3.5 text-primary" />
+                  {distanceText}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="size-3.5 text-primary" />
+                  {durationText}
+                </span>
+              </div>
+            </div>
+
+            {/* Ordered itinerary timeline */}
+            <ol className="mt-4 space-y-2">
+              <li className="flex items-center gap-2.5 rounded-lg border border-border bg-background p-2.5 text-xs">
+                <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
+                  S
+                </span>
+                <span className="font-semibold">
+                  Start: {trip.startingLocation}
+                  {departureTime ? ` (${departureTime})` : ""}
+                </span>
+              </li>
+              {displayedTourStops.map((stop, idx) => (
+                <li
+                  key={`plan-${stop.kind}-${stop.place.id}-${idx}`}
+                  className="flex items-start gap-2.5 rounded-lg border border-border bg-background p-2.5 text-xs"
+                >
+                  {stop.kind === "ev" ? (
+                    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-green-600 text-[11px] font-bold text-white">
+                      ⚡
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-600 text-[11px] font-bold text-white">
+                      {stop.rank ?? idx + 1}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-foreground">{stop.place.name}</p>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {stop.kind === "ev"
+                          ? `EV · ${stop.checkpointKm} km mark`
+                          : `~${stop.distanceAlongKm} km along route`}
+                      </Badge>
+                    </div>
+                    {stop.place.address ? (
+                      <p className="mt-0.5 text-muted-foreground">{stop.place.address}</p>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+              <li className="flex items-center gap-2.5 rounded-lg border border-border bg-background p-2.5 text-xs">
+                <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-700 text-[11px] font-bold text-white">
+                  D
+                </span>
+                <span className="font-semibold">
+                  Destination:{" "}
+                  {isRoundTrip
+                    ? `${trip.destination} → ${trip.startingLocation}`
+                    : trip.destination}
+                </span>
+              </li>
+            </ol>
+
+            {/* Fare estimates (when live route is computed) */}
+            {routeResult?.fareEstimates?.length ? (
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {routeResult.fareEstimates.map((fare) => (
+                  <div
+                    key={fare.type}
+                    className="rounded-lg border border-border bg-background px-3 py-2"
+                  >
+                    <p className="text-[11px] text-muted-foreground">{fare.type}</p>
+                    <p className="mt-0.5 flex items-center gap-0.5 text-xs font-semibold">
+                      <IndianRupee className="size-3 text-primary" />
+                      {fare.estimateText.replace("₹", "").replace("–₹", "–")}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {/* Plan actions matching Customised Tour Plan flow */}
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                className="gap-1.5 text-xs"
+                onClick={handleViewFullPlanOnMap}
+              >
+                <MapIcon className="size-4" />
+                View Full Plan on Map
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5 border-primary/50 text-xs text-primary hover:bg-primary/10"
+                onClick={handleOpenCustomizePlan}
+              >
+                <SlidersHorizontal className="size-4" />
+                Customise Plan
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={isPlanSaved ? "secondary" : "outline"}
+                className="gap-1.5 text-xs"
+                disabled={isPlanSaved}
+                onClick={() => void handleSaveTrip()}
+              >
+                {isPlanSaved ? (
+                  <>
+                    <Check className="size-4" />
+                    Saved to My Plans
+                  </>
+                ) : (
+                  <>
+                    <Save className="size-4" />
+                    Save Plan
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="gap-1.5 text-xs"
+                onClick={openGoogleMapsNav}
+              >
+                <Play className="size-4" />
+                Start in Google Maps
+              </Button>
+            </div>
+          </section>
 
           {/* Interactive Google Map */}
           <div className="h-[320px] overflow-hidden rounded-2xl border border-border bg-card shadow-sm sm:h-[380px]">
@@ -549,10 +982,22 @@ function RoadTripDetailPage() {
 
           {/* Ordered Stops Editor */}
           <div id="customize-stops" className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-              <Compass className="size-4 text-orange-600" />
-              Planned Route Stops ({stops.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                <Compass className="size-4 text-orange-600" />
+                Planned Route Stops ({stops.length})
+              </h2>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 gap-1 px-2 text-xs text-primary"
+                onClick={handleOpenCustomizePlan}
+              >
+                <SlidersHorizontal className="size-3.5" />
+                Open in Custom Builder
+              </Button>
+            </div>
             <ol className="mt-3 space-y-2">
               <li className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
                 <span className="size-2 rounded-full bg-emerald-600" /> Start: {trip.startingLocation}
@@ -596,7 +1041,10 @@ function RoadTripDetailPage() {
                       variant="ghost"
                       size="icon"
                       className="size-7 text-destructive"
-                      onClick={() => setStops((prev) => prev.filter((_, i) => i !== idx))}
+                      onClick={() => {
+                        setStops((prev) => prev.filter((_, i) => i !== idx));
+                        setIsPlanSaved(false);
+                      }}
                     >
                       <Trash2 className="size-3.5" />
                     </Button>
@@ -652,7 +1100,9 @@ function RoadTripDetailPage() {
                 </div>
               ) : filteredNearbyPlaces.length === 0 ? (
                 <p className="py-6 text-center text-xs text-muted-foreground">
-                  No places loaded for this category yet.
+                  {!access.isLoading && !access.canSearch
+                    ? "Subscribe to discover nearby EV chargers, parking, and restaurants."
+                    : "No places loaded for this category yet."}
                 </p>
               ) : (
                 filteredNearbyPlaces.map((place) => {
@@ -699,27 +1149,37 @@ function RoadTripDetailPage() {
         </div>
       </div>
 
-      {/* Mobile sticky Customize + Start bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center gap-2 border-t border-border bg-card/95 px-4 py-2.5 backdrop-blur sm:hidden">
+      {/* Mobile sticky View Plan + Customise + Start bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center gap-2 border-t border-border bg-card/95 px-3 py-2.5 backdrop-blur sm:hidden">
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="h-10 flex-1 gap-1.5 text-xs font-semibold"
+          className="h-10 flex-1 gap-1 px-2 text-[11px] font-semibold"
           onClick={() => {
-            document.getElementById("customize-stops")?.scrollIntoView({ behavior: "smooth" });
+            document.getElementById("tour-plan-view")?.scrollIntoView({ behavior: "smooth" });
           }}
         >
-          <Compass className="size-4 text-orange-600" />
-          Customize Plan
+          <RouteIcon className="size-3.5 text-orange-600" />
+          View Plan
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-10 flex-1 gap-1 border-primary/50 px-2 text-[11px] font-semibold text-primary"
+          onClick={handleOpenCustomizePlan}
+        >
+          <SlidersHorizontal className="size-3.5" />
+          Customise
         </Button>
         <Button
           type="button"
           size="sm"
-          className="h-10 flex-1 gap-1.5 bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700"
+          className="h-10 flex-1 gap-1 bg-orange-600 px-2 text-[11px] font-semibold text-white hover:bg-orange-700"
           onClick={openGoogleMapsNav}
         >
-          <Navigation className="size-4" />
+          <Navigation className="size-3.5" />
           Start Trip
         </Button>
       </div>
