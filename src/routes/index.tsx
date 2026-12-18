@@ -56,7 +56,7 @@ import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { activeUserKey, getUserKey, isMapsKeyRejected } from "@/lib/user-key";
+import { activeUserKey, effectiveMapsKey, getUserKey, isMapsKeyRejected } from "@/lib/user-key";
 import { getFavorites, isFavorite, toggleFavorite } from "@/lib/favorites";
 import { useAuth } from "@/hooks/useAuth";
 import { explorationSignal } from "@/lib/access-session";
@@ -1138,7 +1138,11 @@ function Index() {
   const buildSeasonalTourMutation = useMutation({
     mutationFn: async (tour: SeasonalTourPlan) => {
       explorationSignal();
-      const key = userKey || (await getDefaultMapsKey().catch(() => ""));
+      const key =
+        userKey ||
+        activeUserKey() ||
+        (await getDefaultMapsKey().catch(() => "")) ||
+        effectiveMapsKey();
       if (!key) throw new Error("no-key");
       const version = requestVersion.current;
       const origin = await getMyLocation();
@@ -1230,7 +1234,11 @@ function Index() {
       includeAtDestination: boolean;
     }) => {
       explorationSignal();
-      const key = userKey || (await getDefaultMapsKey().catch(() => ""));
+      const key =
+        userKey ||
+        activeUserKey() ||
+        (await getDefaultMapsKey().catch(() => "")) ||
+        effectiveMapsKey();
       if (!key) throw new Error("no-key");
       const version = requestVersion.current;
       const origin = await getMyLocation();
