@@ -25,6 +25,7 @@ import {
   type RoadTripCategory,
 } from "@/lib/road-trips";
 import { formatRoadTripsError } from "@/lib/road-trips-error";
+import { CoverImageUploadField } from "@/components/admin/CoverImageUploadField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -878,6 +879,15 @@ export function EasyTripCreatorModal({
                     }
                   />
                 </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <CoverImageUploadField
+                    id="easy-trip-cover"
+                    label="Cover image (upload or URL)"
+                    value={draft.coverImage}
+                    onChange={(val) => setDraft({ ...draft, coverImage: val })}
+                    compact
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 text-xs">
@@ -1069,6 +1079,13 @@ export function EasyTripCreatorModal({
             /* Step 2: Live Preview Before Publishing */
             <div className="space-y-3">
               <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+                {draft.coverImage ? (
+                  <img
+                    src={draft.coverImage}
+                    alt={draft.title || "Road trip cover"}
+                    className="h-44 w-full object-cover"
+                  />
+                ) : null}
                 <div className="bg-gradient-to-r from-orange-600 to-amber-600 px-4 py-4 text-white">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {draft.isSpecialTrip ? (
