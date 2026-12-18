@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Calendar,
@@ -17,6 +19,8 @@ import {
   ChevronRight,
   Route,
   ListChecks,
+  Share2,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,10 +29,12 @@ import {
   SEASON_OPTIONS,
   TOUR_GROUP_OPTIONS,
   detectCurrentSeason,
+  shareTourPlan,
   type TravelSeason,
   type TourGroupType,
   type SeasonalTourPlan,
 } from "@/lib/seasonal-tours";
+import { listPublicSeasonalTours } from "@/lib/seasonal-tours.functions";
 
 type Props = {
   onBuildTourPlan: (tour: SeasonalTourPlan) => void;
@@ -58,16 +64,37 @@ export function SeasonalTourSuggestions({ onBuildTourPlan }: Props) {
   const navigate = useNavigate();
   const [season, setSeason] = useState<TravelSeason>(() => detectCurrentSeason());
   const [category, setCategory] = useState<TourGroupType | "all">("all");
+  const [copiedTourId, setCopiedTourId] = useState<string | null>(null);
+  const fetchAdminTours = useServerFn(listPublicSeasonalTours);
+
+  const adminToursQuery = useQuery({
+    queryKey: ["seasonal-tours", "public"],
+    queryFn: () => fetchAdminTours(),
+    staleTime: 60_000,
+  });
+
+  const allTours = useMemo(
+    () => [...(adminToursQuery.data ?? []), ...SEASONAL_TOUR_PLANS],
+    [adminToursQuery.data],
+  );
 
   const filteredTours = useMemo(
     () =>
-      SEASONAL_TOUR_PLANS.filter(
+      allTours.filter(
         (tour) =>
           tour.season === season &&
           (category === "all" || tour.category === category),
       ),
-    [season, category],
+    [allTours, season, category],
   );
+
+  const handleShare = async (tour: SeasonalTourPlan) => {
+    const result = await shareTourPlan(tour);
+    if (result === "copied") {
+      setCopiedTourId(tour.id);
+      window.setTimeout(() => setCopiedTourId(null), 2000);
+    }
+  };
 
   const activeSeasonMeta =
     SEASON_OPTIONS.find((s) => s.id === season) ?? SEASON_OPTIONS[0];
@@ -193,6 +220,9 @@ export function SeasonalTourSuggestions({ onBuildTourPlan }: Props) {
                       <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
                         {groupMeta?.shortLabel ?? tour.category}
                       </Badge>
+                      {tour.isAdminCustom ? (
+                        <Badge className="px-1.5 py-0 text-[10px]">Featured</Badge>
+                      ) : null}
                       <span className="text-[11px] font-medium text-muted-foreground">
                         {tour.days}D / {tour.nights}N
                       </span>
@@ -258,18 +288,43 @@ export function SeasonalTourSuggestions({ onBuildTourPlan }: Props) {
                     {tour.windowLabel}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-7 gap-1 px-2.5 text-[11px]"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onBuildTourPlan(tour);
-                  }}
-                >
-                  <Compass className="size-3" />
-                  Build Tour Plan
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1 px-2 text-[11px]"
+                    title="Share tour (opens only on godinexus.com or Namma Spot app)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleShare(tour);
+                    }}
+                  >
+                    {copiedTourId === tour.id ? (
+                      <>
+                        <Check className="size-3 text-emerald-600" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="size-3" />
+                        Share
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 gap-1 px-2.5 text-[11px]"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onBuildTourPlan(tour);
+                    }}
+                  >
+                    <Compass className="size-3" />
+                    Build Tour Plan
+                  </Button>
+                </div>
               </div>
             </div>
           );
