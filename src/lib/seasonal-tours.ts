@@ -71,20 +71,41 @@ export function getTourShareText(tour: SeasonalTourPlan): string {
   return `Explore "${tour.title}" (${tour.days}D/${tour.nights}N in ${tour.region}) on Namma Spot. Open exclusively on godinexus.com or the Namma Spot app:`;
 }
 
-/** Checks whether the tour is being opened on godinexus.com, inside the native app, or on localhost dev. */
+/** Checks whether the tour is opened on godinexus.com, inside the Namma Spot app/WebView, or an authorized preview/local host. */
 export function isAllowedTourHost(): boolean {
   if (typeof window === "undefined") return true;
   const win = window as typeof window & {
     Capacitor?: { isNativePlatform?: () => boolean };
   };
   if (win.Capacitor?.isNativePlatform?.()) return true;
+
+  const protocol = window.location.protocol.toLowerCase();
+  if (protocol === "capacitor:" || protocol === "ionic:" || protocol === "file:") {
+    return true;
+  }
+
+  // Android WebView user-agent check in case Capacitor bridge initializes slightly after mount
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  if (/;\s*wv\)/i.test(ua)) return true;
+
   const host = window.location.hostname.toLowerCase();
-  return (
+  if (
     host === "godinexus.com" ||
-    host === "www.godinexus.com" ||
+    host.endsWith(".godinexus.com") ||
     host === "localhost" ||
-    host === "127.0.0.1"
-  );
+    host === "127.0.0.1" ||
+    host.startsWith("192.168.") ||
+    host.startsWith("10.") ||
+    host.endsWith(".lovable.app") ||
+    host.endsWith(".lovableproject.com") ||
+    host.endsWith(".hostingersite.com")
+  ) {
+    return true;
+  }
+
+  // Only enforce the external-host lock on explicitly shared links opened outside godinexus.com
+  const params = new URLSearchParams(window.location.search);
+  return params.get("source") !== "share";
 }
 
 /** Shares a tour link locked strictly to godinexus.com / Namma Spot app. Returns 'shared' | 'copied' | 'failed'. */
