@@ -409,7 +409,7 @@ function RoadTripDetailPage() {
               onClick={openGoogleMapsNav}
             >
               <Navigation className="size-3.5" />
-              <span className="hidden sm:inline">Start</span>
+              <span>Start</span>
             </Button>
           </div>
         </div>
@@ -436,7 +436,28 @@ function RoadTripDetailPage() {
             </div>
 
             {trip.description ? (
-              <p className="mt-2 text-xs text-muted-foreground">{trip.description}</p>
+              <div className="mt-2 space-y-2">
+                <p className="text-xs leading-relaxed text-muted-foreground">{trip.description}</p>
+                {trip.description.includes("Itinerary:") ? (
+                  <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-2.5 text-[11px] text-teal-950">
+                    <p className="mb-1 font-semibold text-teal-900">Planned Itinerary</p>
+                    <ul className="space-y-1">
+                      {trip.description
+                        .split("Itinerary:")[1]
+                        .replace(/\.$/, "")
+                        .split("|")
+                        .map((item) => item.trim())
+                        .filter(Boolean)
+                        .map((day, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <span className="mt-0.5 size-1.5 shrink-0 rounded-full bg-teal-600" />
+                            <span>{day}</span>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
 
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -527,7 +548,7 @@ function RoadTripDetailPage() {
           </div>
 
           {/* Ordered Stops Editor */}
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div id="customize-stops" className="rounded-2xl border border-border bg-card p-4 shadow-sm">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold">
               <Compass className="size-4 text-orange-600" />
               Planned Route Stops ({stops.length})
@@ -676,6 +697,31 @@ function RoadTripDetailPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Mobile sticky Customize + Start bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center gap-2 border-t border-border bg-card/95 px-4 py-2.5 backdrop-blur sm:hidden">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-10 flex-1 gap-1.5 text-xs font-semibold"
+          onClick={() => {
+            document.getElementById("customize-stops")?.scrollIntoView({ behavior: "smooth" });
+          }}
+        >
+          <Compass className="size-4 text-orange-600" />
+          Customize Plan
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          className="h-10 flex-1 gap-1.5 bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700"
+          onClick={openGoogleMapsNav}
+        >
+          <Navigation className="size-4" />
+          Start Trip
+        </Button>
       </div>
     </main>
   );

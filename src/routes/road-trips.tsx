@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -60,6 +60,7 @@ function haversineApproxKm(lat1: number, lng1: number, lat2: number, lng2: numbe
 
 function RoadTripsPage() {
   const navigate = useNavigate();
+  const detailMatch = useMatch({ from: "/road-trips/$tripId", shouldThrow: false });
   const listTripsFn = useServerFn(listRoadTripsToday);
   const trackFn = useServerFn(trackRoadTripEvent);
 
@@ -130,6 +131,10 @@ function RoadTripsPage() {
       window.setTimeout(() => setCopiedId(null), 2000);
     }
   };
+
+  if (detailMatch) {
+    return <Outlet />;
+  }
 
   return (
     <main className="min-h-screen w-full bg-background text-foreground">
