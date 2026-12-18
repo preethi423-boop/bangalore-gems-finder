@@ -563,9 +563,9 @@ function RoadTripDetailPage() {
       }));
 
   return (
-    <main className="min-h-screen w-full bg-background text-foreground">
+    <main className="min-h-screen w-full max-w-[100vw] overflow-x-clip bg-background text-foreground">
       <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
+        <div className="mx-auto flex w-full max-w-6xl min-w-0 items-center justify-between gap-2 px-3 py-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <Button asChild variant="ghost" size="sm" className="shrink-0 gap-1 px-2">
               <Link to="/road-trips">
@@ -635,9 +635,9 @@ function RoadTripDetailPage() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-4 px-4 pb-24 pt-4 sm:pb-16 lg:grid-cols-12">
+      <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-3 pb-24 pt-4 sm:px-4 sm:pb-16 lg:grid lg:grid-cols-12">
         {/* Left: Overview + View Tour Plan + Map + Stops */}
-        <div className="space-y-4 lg:col-span-7">
+        <div className="min-w-0 w-full space-y-4 lg:col-span-7">
           {!access.isLoading && !access.canSearch ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-50 p-3.5 text-xs text-amber-950">
               <div className="min-w-0 flex-1">
@@ -658,7 +658,7 @@ function RoadTripDetailPage() {
             </div>
           ) : null}
 
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="min-w-0 w-full overflow-hidden rounded-2xl border border-border bg-card p-3.5 shadow-sm sm:p-4">
             <div className="flex flex-wrap items-center gap-1.5">
               {trip.isSpecialTrip ? (
                 <Badge className="bg-orange-600 text-[10px] text-white">
@@ -778,7 +778,7 @@ function RoadTripDetailPage() {
           {/* Complete Tour Plan View (mirrors the Customised Tour Plan flow) */}
           <section
             id="tour-plan-view"
-            className="scroll-mt-20 rounded-2xl border-2 border-primary/35 bg-card p-4 shadow-sm"
+            className="scroll-mt-20 min-w-0 w-full overflow-hidden rounded-2xl border-2 border-primary/35 bg-card p-3.5 shadow-sm sm:p-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -957,7 +957,7 @@ function RoadTripDetailPage() {
           </section>
 
           {/* Interactive Google Map */}
-          <div className="h-[320px] overflow-hidden rounded-2xl border border-border bg-card shadow-sm sm:h-[380px]">
+          <div className="h-[300px] w-full min-w-0 overflow-hidden rounded-2xl border border-border bg-card shadow-sm sm:h-[380px]">
             <MapView
               center={{ lat: trip.latitude, lng: trip.longitude }}
               selected={{
@@ -981,7 +981,7 @@ function RoadTripDetailPage() {
           </div>
 
           {/* Ordered Stops Editor */}
-          <div id="customize-stops" className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div id="customize-stops" className="min-w-0 w-full overflow-hidden rounded-2xl border border-border bg-card p-3.5 shadow-sm sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-1.5 text-sm font-semibold">
                 <Compass className="size-4 text-orange-600" />
@@ -1007,7 +1007,7 @@ function RoadTripDetailPage() {
                   key={stop.id}
                   className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background px-3 py-2 text-xs"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">
                       {idx + 1}. {stop.name}
                     </p>
@@ -1060,8 +1060,8 @@ function RoadTripDetailPage() {
         </div>
 
         {/* Right: Places along & near route */}
-        <div className="space-y-3 lg:col-span-5">
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <div className="min-w-0 w-full space-y-3 lg:col-span-5">
+          <div className="min-w-0 w-full overflow-hidden rounded-2xl border border-border bg-card p-3.5 shadow-sm sm:p-4">
             <h2 className="text-sm font-semibold">Places, EV Chargers &amp; Parking</h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Live Google Places near your destination. Tap <strong>+ Add</strong> to insert a stop, then recalculate route.
@@ -1093,7 +1093,7 @@ function RoadTripDetailPage() {
               })}
             </div>
 
-            <div className="mt-3 max-h-[520px] space-y-2 overflow-y-auto pr-1">
+            <div className="mt-3 max-h-[520px] w-full min-w-0 space-y-2 overflow-x-hidden overflow-y-auto pr-1">
               {nearbyLoading ? (
                 <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
                   <Loader2 className="mr-2 size-4 animate-spin" /> Finding nearby stops…
@@ -1110,24 +1110,26 @@ function RoadTripDetailPage() {
                   return (
                     <div
                       key={`${place.groupKey}-${place.id}`}
-                      className="flex items-start justify-between gap-2 rounded-xl border border-border/70 bg-background p-2.5 text-xs"
+                      className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-border/70 bg-background p-2.5 text-xs"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1 overflow-hidden">
                         <p className="truncate font-semibold">{place.name}</p>
                         <p className="truncate text-[11px] text-muted-foreground">
                           {place.groupLabel}
                           {place.rating ? ` · ★ ${place.rating}` : ""}
                         </p>
                         {place.address ? (
-                          <p className="truncate text-[10px] text-muted-foreground">{place.address}</p>
+                          <p className="line-clamp-2 break-words text-[10px] text-muted-foreground">{place.address}</p>
                         ) : null}
                       </div>
                       <Button
                         type="button"
                         size="sm"
-                        variant={alreadyAdded ? "secondary" : "outline"}
+                        variant={alreadyAdded ? "secondary" : "default"}
                         disabled={alreadyAdded}
-                        className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                        className={`h-8 shrink-0 gap-1 px-2.5 text-[11px] font-semibold ${
+                          alreadyAdded ? "" : "bg-orange-600 text-white hover:bg-orange-700"
+                        }`}
                         onClick={() => addStop(place)}
                       >
                         {alreadyAdded ? (
