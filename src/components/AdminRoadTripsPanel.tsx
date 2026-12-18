@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -38,6 +39,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { AdminPlaceSearchPicker } from "@/components/AdminPlaceSearchPicker";
+import {
+  EasyTripCreatorModal,
+  type EasyTripFormState,
+} from "@/components/admin/EasyTripCreatorModal";
+import { formatRoadTripsError } from "@/lib/road-trips-error";
 
 async function getAccessToken(): Promise<string> {
   const {
@@ -124,6 +130,7 @@ export function AdminRoadTripsPanel() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [showEasyTripModal, setShowEasyTripModal] = useState(false);
 
   const tripsQuery = useQuery({
     queryKey: ["admin", "road-trips"],
@@ -256,7 +263,7 @@ export function AdminRoadTripsPanel() {
       invalidate();
     },
     onError: (err) => {
-      setFormError(err instanceof Error ? err.message : "Could not save road trip.");
+      setFormError(formatRoadTripsError(err));
     },
   });
 
@@ -323,11 +330,21 @@ export function AdminRoadTripsPanel() {
               Active special trips power the homepage floating popup, bubble badge, and /road-trips discovery engine.
             </p>
           </div>
-          {editingId ? (
-            <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
-              <X className="size-4" /> Cancel edit
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 bg-orange-600 text-white hover:bg-orange-700"
+              onClick={() => setShowEasyTripModal(true)}
+            >
+              <Sparkles className="size-3.5" /> Easy Trip Creator
             </Button>
-          ) : null}
+            {editingId ? (
+              <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
+                <X className="size-4" /> Cancel edit
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -762,7 +779,7 @@ export function AdminRoadTripsPanel() {
           <p className="text-sm text-muted-foreground">Loading road trips…</p>
         ) : tripsQuery.isError ? (
           <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-            Run <code>drizzle/migrations/0015_road_trips_today.sql</code> in Supabase SQL Editor first.
+            {formatRoadTripsError(tripsQuery.error)}
           </p>
         ) : !tripsQuery.data?.length ? (
           <p className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground">
@@ -827,6 +844,78 @@ export function AdminRoadTripsPanel() {
           ))
         )}
       </div>
+
+      <EasyTripCreatorModal
+        open={showEasyTripModal}
+        onClose={() => setShowEasyTripModal(false)}
+        onApplyToForm={(draft: EasyTripFormState) => {
+          setEditingId(null);
+          setFormError(null);
+          setForm({
+            ...draft,
+            stops: draft.stops.length > 0 ? draft.stops : [{ ...EMPTY_STOP }],
+          });
+          setStatusMessage(
+            "Loaded Easy Trip Creator fields into the form. Review and click Publish road trip.",
+          );
+        }}
+        onPublishLive={async (draft: EasyTripFormState) => {
+          const accessToken = await getAccessToken();
+          const validStops = draft.stops
+            .filter((st) => st.stopName.trim() && st.latitude.trim() && st.longitude.trim())
+            .map((st, idx) => ({
+              stopName: st.stopName.trim(),
+              stopType: st.stopType.trim() || "attraction",
+              address: st.address.trim(),
+              latitude: Number(st.latitude),
+              longitude: Number(st.longitude),
+              sequenceNumber: idx + 1,
+              distanceFromPreviousKm: 0,
+            }));
+
+          await createFn({
+            data: {
+              accessToken,
+              title: draft.title.trim(),
+              description: draft.description.trim(),
+              startingLocation: draft.startingLocation.trim(),
+              startingLat: Number(draft.startingLat),
+              startingLng: Number(draft.startingLng),
+              destination: draft.destination.trim(),
+              latitude: Number(draft.latitude),
+              longitude: Number(draft.longitude),
+              totalDistanceKm: draft.totalDistanceKm ? Number(draft.totalDistanceKm) : 0,
+              estimatedDurationMinutes: draft.estimatedDurationMinutes
+                ? Number(draft.estimatedDurationMinutes)
+                : 0,
+              coverImage: draft.coverImage.trim(),
+              category: draft.category,
+              isSpecialTrip: draft.isSpecialTrip,
+              isActive: draft.isActive,
+              evFriendly: draft.evFriendly,
+              seatAvailability: draft.seatAvailability.trim()
+                ? Number(draft.seatAvailability)
+                : null,
+              sortOrder: Number(draft.sortOrder) || 0,
+              stops: validStops,
+              offer: draft.offerTitle.trim()
+                ? {
+                    offerTitle: draft.offerTitle.trim(),
+                    offerDescription: draft.offerDescription.trim(),
+                    discountPercentage: draft.discountPercentage.trim()
+                      ? Number(draft.discountPercentage)
+                      : null,
+                    isActive: true,
+                  }
+                : null,
+            },
+          });
+
+          setStatusMessage("Road trip published! It now appears in Road Trips Today.");
+          resetForm();
+          invalidate();
+        }}
+      />
     </div>
   );
 }
