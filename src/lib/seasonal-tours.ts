@@ -51,7 +51,72 @@ export type SeasonalTourPlan = {
   stops: PlaceLite[];
   highlights: string[];
   itinerary: TourItineraryDay[];
+  isAdminCustom?: boolean;
 };
+
+export const NAMMA_SPOT_ORIGIN = "https://godinexus.com";
+export const NAMMA_SPOT_APP_SCHEME = "nammaspot://";
+
+/** Returns the canonical share URL locked to godinexus.com / Namma Spot app. */
+export function getTourShareUrl(tourId: string): string {
+  return `${NAMMA_SPOT_ORIGIN}/seasonal-tour/${encodeURIComponent(tourId)}?source=share&app=godinexus`;
+}
+
+/** Returns the Android/Capacitor deep link to open a tour directly inside the app. */
+export function getTourAppDeepLink(tourId: string): string {
+  return `${NAMMA_SPOT_APP_SCHEME}seasonal-tour/${encodeURIComponent(tourId)}`;
+}
+
+export function getTourShareText(tour: SeasonalTourPlan): string {
+  return `Explore "${tour.title}" (${tour.days}D/${tour.nights}N in ${tour.region}) on Namma Spot. Open exclusively on godinexus.com or the Namma Spot app:`;
+}
+
+/** Checks whether the tour is being opened on godinexus.com, inside the native app, or on localhost dev. */
+export function isAllowedTourHost(): boolean {
+  if (typeof window === "undefined") return true;
+  const win = window as typeof window & {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  if (win.Capacitor?.isNativePlatform?.()) return true;
+  const host = window.location.hostname.toLowerCase();
+  return (
+    host === "godinexus.com" ||
+    host === "www.godinexus.com" ||
+    host === "localhost" ||
+    host === "127.0.0.1"
+  );
+}
+
+/** Shares a tour link locked strictly to godinexus.com / Namma Spot app. Returns 'shared' | 'copied' | 'failed'. */
+export async function shareTourPlan(
+  tour: SeasonalTourPlan,
+): Promise<"shared" | "copied" | "failed"> {
+  const url = getTourShareUrl(tour.id);
+  const text = getTourShareText(tour);
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      await navigator.share({
+        title: `${tour.title} — Namma Spot`,
+        text,
+        url,
+      });
+      return "shared";
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      return "failed";
+    }
+  }
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      return "copied";
+    }
+  } catch {
+    // ignore clipboard fallback error
+  }
+  return "failed";
+}
 
 export type SeasonalTourAction = {
   mode: "build" | "search";
