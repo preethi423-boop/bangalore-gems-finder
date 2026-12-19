@@ -212,6 +212,63 @@ async function hydrateTrips(db: any, tripRows: any[], onlyActiveOffers: boolean)
   );
 }
 
+async function isRoadTripsFeatureEnabled(db: any): Promise<boolean> {
+  try {
+    const { data, error } = await db
+      .from("road_trips_feature_settings")
+      .select("feature_enabled")
+      .eq("id", true)
+      .maybeSingle();
+    if (error || !data) return true;
+    return data.feature_enabled !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** Public check for whether the Road Trips Today feature is currently enabled by Admin. */
+export const getRoadTripsFeatureStatus = createServerFn({ method: "GET" }).handler(
+  async (): Promise<{ enabled: boolean }> => {
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const enabled = await isRoadTripsFeatureEnabled(supabaseAdmin as any);
+      return { enabled };
+    } catch {
+      return { enabled: true };
+    }
+  },
+);
+
+/** Admin-only master switch to enable or disable the Road Trips Today feature for users. */
+export const adminSetRoadTripsFeatureStatus = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      accessToken: z.string().optional(),
+      enabled: z.boolean(),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ enabled: boolean }> => {
+    const { db, userId } = await resolveAdminSession(data.accessToken);
+    const { error } = await db.from("road_trips_feature_settings").upsert(
+      {
+        id: true,
+        feature_enabled: data.enabled,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" },
+    );
+    if (error) {
+      throw new Error(
+        toErrorMessage(
+          error,
+          "Could not update Road Trips Today feature status. Run migration 0016_road_trips_feature_settings.sql in Supabase first.",
+        ),
+      );
+    }
+    return { enabled: data.enabled };
+  });
+
 /** Public list of active Road Trips Today (with stops & active offers). */
 export const listRoadTripsToday = createServerFn({ method: "GET" })
   .inputValidator(
@@ -226,6 +283,9 @@ export const listRoadTripsToday = createServerFn({ method: "GET" })
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const db = supabaseAdmin as any;
+      if (!(await isRoadTripsFeatureEnabled(db))) {
+        return [];
+      }
       let query = db
         .from("road_trips")
         .select("*")
@@ -259,6 +319,9 @@ export const getRoadTripById = createServerFn({ method: "GET" })
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const db = supabaseAdmin as any;
+      if (!(await isRoadTripsFeatureEnabled(db))) {
+        return null;
+      }
       const { data: row, error } = await db
         .from("road_trips")
         .select("*")
