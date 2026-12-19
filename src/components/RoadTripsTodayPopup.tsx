@@ -29,6 +29,7 @@ import {
 } from "@/lib/road-trips";
 import {
   getRoadTripPreferences,
+  getRoadTripsFeatureStatus,
   listRoadTripsToday,
   trackRoadTripEvent,
   updateRoadTripPreferences,
@@ -39,6 +40,7 @@ const DEFAULT_HERO_IMAGE = "/images/road-trip-hero.png";
 export function RoadTripsTodayPopup({ variant = "floating" }: { variant?: "floating" | "mapControl" } = {}) {
   const navigate = useNavigate();
   const { session } = useAuth();
+  const featureStatusFn = useServerFn(getRoadTripsFeatureStatus);
   const listTripsFn = useServerFn(listRoadTripsToday);
   const trackFn = useServerFn(trackRoadTripEvent);
   const getPrefsFn = useServerFn(getRoadTripPreferences);
@@ -49,9 +51,17 @@ export function RoadTripsTodayPopup({ variant = "floating" }: { variant?: "float
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [popupDisabled, setPopupDisabled] = useState(() => isRoadTripPopupDisabledLocal());
 
+  const featureStatusQuery = useQuery({
+    queryKey: ["road-trips", "feature-status"],
+    queryFn: () => featureStatusFn(),
+    staleTime: 30_000,
+  });
+  const isFeatureEnabled = featureStatusQuery.data?.enabled ?? true;
+
   const tripsQuery = useQuery({
     queryKey: ["road-trips", "today"],
     queryFn: () => listTripsFn({}),
+    enabled: isFeatureEnabled,
     staleTime: 60_000,
   });
 
@@ -92,6 +102,7 @@ export function RoadTripsTodayPopup({ variant = "floating" }: { variant?: "float
   }, [session?.access_token, getPrefsFn]);
 
   useEffect(() => {
+    if (!isFeatureEnabled) return;
     if (!prefsLoaded || tripsQuery.isLoading) return;
     if (popupDisabled) return;
     if (!session?.user) return;
@@ -174,6 +185,9 @@ export function RoadTripsTodayPopup({ variant = "floating" }: { variant?: "float
 
   const heroImage = featuredTrip?.coverImage?.trim() || DEFAULT_HERO_IMAGE;
   const activeOffer = featuredTrip?.offers?.[0] ?? null;
+
+  // Hide both the floating Trips icon and popup completely when Admin disables Road Trips Today
+  if (!isFeatureEnabled) return null;
 
   const popupDialog = open ? (
     <div

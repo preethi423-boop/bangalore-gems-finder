@@ -6,6 +6,9 @@ import {
   Car,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  EyeOff,
+  Power,
   FileCode2,
   Loader2,
   Pencil,
@@ -30,8 +33,10 @@ import {
   adminDeleteRoadTrip,
   adminGetRoadTripAnalytics,
   adminListRoadTrips,
+  adminSetRoadTripsFeatureStatus,
   adminToggleRoadTrip,
   adminUpdateRoadTrip,
+  getRoadTripsFeatureStatus,
 } from "@/lib/road-trips.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -131,6 +136,8 @@ export function AdminRoadTripsPanel() {
   const toggleFn = useServerFn(adminToggleRoadTrip);
   const deleteFn = useServerFn(adminDeleteRoadTrip);
   const analyticsFn = useServerFn(adminGetRoadTripAnalytics);
+  const featureStatusFn = useServerFn(getRoadTripsFeatureStatus);
+  const setFeatureStatusFn = useServerFn(adminSetRoadTripsFeatureStatus);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -138,6 +145,9 @@ export function AdminRoadTripsPanel() {
   const [formError, setFormError] = useState<string | null>(null);
   const [showEasyTripModal, setShowEasyTripModal] = useState(false);
   const [showHtmlGuideModal, setShowHtmlGuideModal] = useState(false);
+  const [visibilityFilter, setVisibilityFilter] = useState<"all" | "visible" | "hidden">("all");
+  const [featureNotice, setFeatureNotice] = useState<string | null>(null);
+  const [featureError, setFeatureError] = useState<string | null>(null);
 
   const tripsQuery = useQuery({
     queryKey: ["admin", "road-trips"],
@@ -149,9 +159,16 @@ export function AdminRoadTripsPanel() {
     queryFn: async () => analyticsFn({ data: { accessToken: await getAccessToken() } }),
   });
 
+  const featureStatusQuery = useQuery({
+    queryKey: ["road-trips", "feature-status"],
+    queryFn: () => featureStatusFn(),
+  });
+  const isFeatureEnabled = featureStatusQuery.data?.enabled ?? true;
+
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin", "road-trips"] });
     void queryClient.invalidateQueries({ queryKey: ["road-trips", "today"] });
+    void queryClient.invalidateQueries({ queryKey: ["road-trips", "feature-status"] });
   };
 
   const resetForm = () => {
@@ -274,6 +291,30 @@ export function AdminRoadTripsPanel() {
     },
   });
 
+  const featureToggleMutation = useMutation({
+    mutationFn: async (nextEnabled: boolean) => {
+      setFeatureError(null);
+      setFeatureNotice(null);
+      return setFeatureStatusFn({
+        data: {
+          accessToken: await getAccessToken(),
+          enabled: nextEnabled,
+        },
+      });
+    },
+    onSuccess: (res) => {
+      setFeatureNotice(
+        res.enabled
+          ? "Road Trips Today is now ACTIVE and visible to users."
+          : "Road Trips Today is now DISABLED and hidden from all users.",
+      );
+      invalidate();
+    },
+    onError: (err) => {
+      setFeatureError(formatRoadTripsError(err));
+    },
+  });
+
   const toggleMutation = useMutation({
     mutationFn: async (trip: RoadTrip) =>
       toggleFn({
@@ -283,7 +324,17 @@ export function AdminRoadTripsPanel() {
           isActive: !trip.isActive,
         },
       }),
-    onSuccess: invalidate,
+    onSuccess: (_res, trip) => {
+      setStatusMessage(
+        !trip.isActive
+          ? `"${trip.title}" is now visible to users.`
+          : `"${trip.title}" is now hidden from users.`,
+      );
+      invalidate();
+    },
+    onError: (err) => {
+      setFormError(formatRoadTripsError(err));
+    },
   });
 
   const deleteMutation = useMutation({
@@ -297,8 +348,70 @@ export function AdminRoadTripsPanel() {
 
   const stats = analyticsQuery.data;
 
+  const allTrips = tripsQuery.data ?? [];
+  const visibleTripsCount = allTrips.filter((t) => t.isActive).length;
+  const hiddenTripsCount = allTrips.length - visibleTripsCount;
+  const filteredAdminTrips = allTrips.filter((t) => {
+    if (visibilityFilter === "visible") return t.isActive;
+    if (visibilityFilter === "hidden") return !t.isActive;
+    return true;
+  });
+
   return (
     <div className="space-y-6">
+      {/* Global Master Switch: Enable / Disable Road Trips Today feature for users */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 shadow-sm ${
+          isFeatureEnabled
+            ? "border-emerald-200 bg-emerald-50/60"
+            : "border-amber-300 bg-amber-50/70"
+        }`}
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Power
+              className={`size-4 shrink-0 ${
+                isFeatureEnabled ? "text-emerald-700" : "text-amber-700"
+              }`}
+            />
+            <h2 className="text-sm font-bold text-foreground">
+              Road Trips Today — Global User Visibility
+            </h2>
+            <Badge
+              className={
+                isFeatureEnabled
+                  ? "bg-emerald-600 text-[10px] text-white"
+                  : "bg-amber-600 text-[10px] text-white"
+              }
+            >
+              {isFeatureEnabled ? "Active for Users" : "Disabled for Users"}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {isFeatureEnabled
+              ? "Users can see the floating Trips icon, special popup, and all trips marked Visible below."
+              : "The Trips icon, popup, and /road-trips pages are hidden from all users. You can still prepare and edit trips here."}
+          </p>
+          {featureNotice ? (
+            <p className="text-xs font-medium text-emerald-700">{featureNotice}</p>
+          ) : null}
+          {featureError ? (
+            <p className="text-xs font-medium text-destructive">{featureError}</p>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-semibold text-foreground">
+            {isFeatureEnabled ? "Active" : "Disabled"}
+          </span>
+          <Switch
+            checked={isFeatureEnabled}
+            disabled={featureToggleMutation.isPending || featureStatusQuery.isLoading}
+            onCheckedChange={(checked) => featureToggleMutation.mutate(checked)}
+            aria-label="Toggle Road Trips Today feature visibility for all users"
+          />
+        </div>
+      </div>
+
       {/* Analytics strip */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         {[
@@ -787,49 +900,93 @@ export function AdminRoadTripsPanel() {
       </form>
 
       {/* List */}
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold">Published Road Trips Today</h3>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold">Manage Specific Road Trip Visibility</h3>
+            <p className="text-xs text-muted-foreground">
+              Toggle each road trip ON to show it to users, or OFF to keep it hidden as a draft.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: `All (${allTrips.length})` },
+                { id: "visible", label: `Visible (${visibleTripsCount})` },
+                { id: "hidden", label: `Hidden (${hiddenTripsCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setVisibilityFilter(tab.id)}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  visibilityFilter === tab.id
+                    ? "border-orange-600 bg-orange-600 text-white"
+                    : "border-border bg-card text-muted-foreground hover:border-orange-300"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
         {tripsQuery.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading road trips…</p>
         ) : tripsQuery.isError ? (
           <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
             {formatRoadTripsError(tripsQuery.error)}
           </p>
-        ) : !tripsQuery.data?.length ? (
+        ) : !filteredAdminTrips.length ? (
           <p className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground">
-            No road trips published yet. Use the form above to add Today&apos;s Special Road Trip.
+            {allTrips.length === 0
+              ? "No road trips published yet. Use the form above to add Today's Special Road Trip."
+              : "No road trips match this visibility filter."}
           </p>
         ) : (
-          tripsQuery.data.map((trip) => (
+          filteredAdminTrips.map((trip) => (
             <div
               key={trip.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                trip.isActive
+                  ? "border-border bg-card"
+                  : "border-dashed border-border/80 bg-muted/30"
+              }`}
             >
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="truncate text-sm font-semibold">{trip.title}</span>
+                  {trip.isActive ? (
+                    <Badge className="gap-1 bg-emerald-600 text-[10px] text-white">
+                      <Eye className="size-2.5" /> Visible to Users
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive" className="gap-1 text-[10px]">
+                      <EyeOff className="size-2.5" /> Hidden from Users
+                    </Badge>
+                  )}
                   {trip.isSpecialTrip ? (
                     <Badge className="bg-orange-600 text-[10px] text-white">Special</Badge>
                   ) : null}
                   <Badge variant="outline" className="text-[10px]">
                     {getCategoryLabel(trip.category)}
                   </Badge>
-                  {!trip.isActive ? (
-                    <Badge variant="destructive" className="text-[10px]">
-                      Hidden
-                    </Badge>
-                  ) : null}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {trip.startingLocation} → {trip.destination} · {formatDistanceKm(trip.totalDistanceKm)} ·{" "}
                   {formatDurationMinutes(trip.estimatedDurationMinutes)} · {trip.stops.length} stops
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  checked={trip.isActive}
-                  onCheckedChange={() => toggleMutation.mutate(trip)}
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium">
+                  <Switch
+                    checked={trip.isActive}
+                    disabled={toggleMutation.isPending}
+                    onCheckedChange={() => toggleMutation.mutate(trip)}
+                    aria-label={`Toggle user visibility for ${trip.title}`}
+                  />
+                  <span>{trip.isActive ? "Visible" : "Hidden"}</span>
+                </label>
                 <Button asChild variant="outline" size="sm" className="h-8 gap-1 text-xs">
                   <a href={`/road-trips/${trip.id}`} target="_blank" rel="noreferrer">
                     <ExternalLink className="size-3.5" /> View
