@@ -142,14 +142,14 @@ export function RoadTripsTodayPopup({ variant = "floating" }: { variant?: "float
   };
 
   const handleOpenBubble = () => {
-    setOpen(true);
     void trackFn({
       data: {
         roadTripId: featuredTrip?.id ?? null,
-        eventType: "popup_open",
+        eventType: "cta_click",
         accessToken: session?.access_token,
       },
     });
+    void navigate({ to: "/road-trips" });
   };
 
   const handlePlanTrip = () => {
@@ -317,6 +317,20 @@ export function RoadTripsTodayPopup({ variant = "floating" }: { variant?: "float
               <span>{featuredTrip ? "Plan This Road Trip" : "Explore Road Trips"}</span>
               <ChevronRight className="size-4 shrink-0 stroke-[3]" />
             </button>
+
+            <div className="mt-2 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  markRoadTripPopupSeenThisSession();
+                  void navigate({ to: "/road-trips" });
+                }}
+                className="rounded-full bg-white/95 px-3.5 py-1 text-[11px] font-semibold text-orange-700 shadow-sm ring-1 ring-orange-200 transition hover:bg-orange-50"
+              >
+                View all road trip plans (nearest first) →
+              </button>
+            </div>
 
             {/* Don't show automatically preference */}
             <div className="mt-2 flex items-center justify-center">
