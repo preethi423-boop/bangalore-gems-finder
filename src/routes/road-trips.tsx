@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -81,49 +81,78 @@ function RoadTripsPage() {
     staleTime: 60_000,
   });
 
-  const handleUseLocation = () => {
+  const requestLocation = useCallback((switchToNearMe = false) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) return;
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setCategory("near_me");
+        if (switchToNearMe) setCategory("near_me");
         setLocating(false);
       },
       () => setLocating(false),
-      { enableHighAccuracy: true, timeout: 8000 },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
     );
+  }, []);
+
+  // Automatically detect current location on page open so the closest plan appears first
+  useEffect(() => {
+    if (detailMatch) return;
+    requestLocation(false);
+  }, [detailMatch, requestLocation]);
+
+  const handleUseLocation = () => {
+    requestLocation(false);
   };
 
   const filteredTrips = useMemo(() => {
     const q = searchText.trim().toLowerCase();
-    let list = [...(tripsQuery.data ?? [])];
+    let list = [...(tripsQuery.data ?? [])].map((trip) => {
+      const distanceFromUserKm = userCoords
+        ? Math.round(
+            haversineApproxKm(userCoords.lat, userCoords.lng, trip.latitude, trip.longitude),
+          )
+        : null;
+      const distanceToStartKm = userCoords
+        ? Math.round(
+            haversineApproxKm(userCoords.lat, userCoords.lng, trip.startingLat, trip.startingLng),
+          )
+        : null;
+      return { trip, distanceFromUserKm, distanceToStartKm };
+    });
 
     if (category === "today_special") {
-      list = list.filter((t) => t.isSpecialTrip || t.category === "today_special");
+      list = list.filter(
+        ({ trip }) => trip.isSpecialTrip || trip.category === "today_special",
+      );
     } else if (category === "ev_friendly") {
-      list = list.filter((t) => t.evFriendly || t.category === "ev_friendly");
+      list = list.filter(({ trip }) => trip.evFriendly || trip.category === "ev_friendly");
     } else if (category !== "all" && category !== "near_me") {
-      list = list.filter((t) => t.category === category);
+      list = list.filter(({ trip }) => trip.category === category);
     }
 
     if (q) {
       list = list.filter(
-        (t) =>
-          t.title.toLowerCase().includes(q) ||
-          t.startingLocation.toLowerCase().includes(q) ||
-          t.destination.toLowerCase().includes(q) ||
-          t.description.toLowerCase().includes(q),
+        ({ trip }) =>
+          trip.title.toLowerCase().includes(q) ||
+          trip.startingLocation.toLowerCase().includes(q) ||
+          trip.destination.toLowerCase().includes(q) ||
+          trip.description.toLowerCase().includes(q),
       );
     }
 
-    if (userCoords && category === "near_me") {
-      list.sort(
-        (a, b) =>
-          haversineApproxKm(userCoords.lat, userCoords.lng, a.startingLat, a.startingLng) -
-          haversineApproxKm(userCoords.lat, userCoords.lng, b.startingLat, b.startingLng),
-      );
-    }
+    // Always sort by distance from current location (closest destination first),
+    // falling back to shortest trip distance when GPS is unavailable.
+    list.sort((a, b) => {
+      if (a.distanceFromUserKm !== null && b.distanceFromUserKm !== null) {
+        if (a.distanceFromUserKm !== b.distanceFromUserKm) {
+          return a.distanceFromUserKm - b.distanceFromUserKm;
+        }
+        return (a.distanceToStartKm ?? 0) - (b.distanceToStartKm ?? 0);
+      }
+      return (a.trip.totalDistanceKm || Number.POSITIVE_INFINITY) -
+        (b.trip.totalDistanceKm || Number.POSITIVE_INFINITY);
+    });
 
     return list;
   }, [tripsQuery.data, category, searchText, userCoords]);
@@ -194,7 +223,7 @@ function RoadTripsPage() {
               ) : (
                 <Navigation className="size-3.5 text-orange-600" />
               )}
-              {userCoords ? "Near my GPS" : "Use my location"}
+              {locating ? "Locating..." : userCoords ? "Sorted: Nearest first" : "Sort by my location"}
             </Button>
           </div>
 
@@ -250,8 +279,9 @@ function RoadTripsPage() {
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
-            {filteredTrips.map((trip) => {
+            {filteredTrips.map(({ trip, distanceFromUserKm }, idx) => {
               const offer = trip.offers?.[0] ?? null;
+              const isNearest = idx === 0 && distanceFromUserKm !== null;
               return (
                 <article
                   key={trip.id}
@@ -271,6 +301,11 @@ function RoadTripsPage() {
                     ) : null}
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-900/20 to-transparent" />
                     <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                      {isNearest ? (
+                        <Badge className="bg-emerald-600 text-[10px] text-white shadow">
+                          <Navigation className="mr-1 size-2.5" /> Nearest to you
+                        </Badge>
+                      ) : null}
                       {trip.isSpecialTrip ? (
                         <Badge className="bg-orange-600 text-[10px] text-white">
                           Today&apos;s Special
@@ -302,6 +337,12 @@ function RoadTripsPage() {
                         </p>
                       ) : null}
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-700">
+                        {distanceFromUserKm !== null ? (
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                            <Navigation className="size-3.5 text-emerald-600" />
+                            {distanceFromUserKm} km from you
+                          </span>
+                        ) : null}
                         <span className="inline-flex items-center gap-1">
                           <RouteIcon className="size-3.5 text-orange-600" />
                           {formatDistanceKm(trip.totalDistanceKm)}
