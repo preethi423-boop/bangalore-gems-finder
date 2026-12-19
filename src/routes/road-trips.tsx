@@ -27,7 +27,7 @@ import {
   type RoadTrip,
   type RoadTripCategory,
 } from "@/lib/road-trips";
-import { listRoadTripsToday, trackRoadTripEvent } from "@/lib/road-trips.functions";
+import { getRoadTripsFeatureStatus, listRoadTripsToday, trackRoadTripEvent } from "@/lib/road-trips.functions";
 import { SubscriptionGate } from "@/components/SubscriptionGate";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -66,6 +66,7 @@ function haversineApproxKm(lat1: number, lng1: number, lat2: number, lng2: numbe
 function RoadTripsPage() {
   const navigate = useNavigate();
   const detailMatch = useMatch({ from: "/road-trips/$tripId", shouldThrow: false });
+  const featureStatusFn = useServerFn(getRoadTripsFeatureStatus);
   const listTripsFn = useServerFn(listRoadTripsToday);
   const trackFn = useServerFn(trackRoadTripEvent);
 
@@ -75,9 +76,17 @@ function RoadTripsPage() {
   const [locating, setLocating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const featureStatusQuery = useQuery({
+    queryKey: ["road-trips", "feature-status"],
+    queryFn: () => featureStatusFn(),
+    staleTime: 30_000,
+  });
+  const isFeatureEnabled = featureStatusQuery.data?.enabled ?? true;
+
   const tripsQuery = useQuery({
     queryKey: ["road-trips", "today"],
     queryFn: () => listTripsFn({}),
+    enabled: isFeatureEnabled,
     staleTime: 60_000,
   });
 
@@ -165,6 +174,25 @@ function RoadTripsPage() {
       window.setTimeout(() => setCopiedId(null), 2000);
     }
   };
+
+  if (!featureStatusQuery.isLoading && !isFeatureEnabled) {
+    return (
+      <main className="flex min-h-screen w-full flex-col items-center justify-center bg-background px-4 text-center text-foreground">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <Car className="mx-auto size-9 text-muted-foreground" />
+          <h1 className="mt-3 text-base font-bold">Road Trips Today is currently unavailable</h1>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            This feature has been temporarily paused by the administrator. Please check back soon or continue exploring on the map.
+          </p>
+          <Button asChild size="sm" className="mt-4 gap-1.5 bg-orange-600 text-white hover:bg-orange-700">
+            <Link to="/">
+              <ArrowLeft className="size-4" /> Back to map
+            </Link>
+          </Button>
+        </div>
+      </main>
+    );
+  }
 
   if (detailMatch) {
     return <Outlet />;
