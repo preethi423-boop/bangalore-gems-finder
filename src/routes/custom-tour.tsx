@@ -27,7 +27,7 @@ import {
   Zap,
 } from "lucide-react";
 import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
-import { CustomTourPlaceCard, CustomTourPlaceThumb } from "@/components/CustomTourPlaceCard";
+import { CustomTourPlaceCard, CustomTourPlaceThumb, TourPlanStopPhotoCard } from "@/components/CustomTourPlaceCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -933,8 +933,8 @@ function CustomTourPage() {
                   ) : null}
 
                   {/* Ordered itinerary stops */}
-                  <ol className="mt-4 space-y-2">
-                    <li className="flex items-center gap-2.5 rounded-lg border border-border bg-background p-2.5 text-xs">
+                  <div className="mt-4 space-y-2.5">
+                    <div className="flex items-center gap-2.5 rounded-xl border border-border bg-background p-2.5 text-xs">
                       <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
                         S
                       </span>
@@ -944,50 +944,50 @@ function CustomTourPage() {
                           ? destination.name
                           : "Your current location"}
                       </span>
-                    </li>
-                    {builtPlan.tourStops.map((stop) => (
-                      <li
-                        key={`built-${stop.kind}-${stop.place.id}`}
-                        className="flex items-start gap-2.5 rounded-lg border border-border bg-background p-2.5 text-xs"
-                      >
-                        {stop.kind === "ev" ? (
-                          <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-green-600 text-[11px] font-bold text-white">
-                            ⚡
-                          </span>
-                        ) : (
-                          <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-600 text-[11px] font-bold text-white">
-                            {stop.rank}
-                          </span>
-                        )}
-                        <CustomTourPlaceThumb
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                      {builtPlan.tourStops.map((stop) => (
+                        <TourPlanStopPhotoCard
+                          key={`built-${stop.kind}-${stop.place.id}`}
                           place={stop.place}
                           mapsApiKey={resolvedMapsKey}
-                          size="sm"
+                          variant={stop.kind === "ev" ? "ev" : "spot"}
+                          rankBadge={
+                            stop.kind === "ev" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-green-600/90 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                                ⚡ EV Stop
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-600/90 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                                #{stop.rank} Stop
+                              </span>
+                            )
+                          }
+                          distanceBadge={
+                            stop.kind === "ev"
+                              ? `EV · ${stop.checkpointKm} km mark`
+                              : `~${stop.distanceAlongKm} km along route`
+                          }
                         />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-semibold text-foreground">{stop.place.name}</p>
-                            <Badge variant="secondary" className="text-[10px]">
-                              {stop.kind === "ev"
-                                ? `EV · ${stop.checkpointKm} km mark`
-                                : `~${stop.distanceAlongKm} km along route`}
-                            </Badge>
-                          </div>
-                          {stop.place.address ? (
-                            <p className="mt-0.5 text-muted-foreground">{stop.place.address}</p>
-                          ) : null}
-                        </div>
-                      </li>
-                    ))}
-                    {routeMode === "origin_to_destination" ? (
-                      <li className="flex items-center gap-2.5 rounded-lg border border-border bg-background p-2.5 text-xs">
-                        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-700 text-[11px] font-bold text-white">
-                          D
-                        </span>
-                        <span className="font-semibold">Destination: {destination.name}</span>
-                      </li>
-                    ) : null}
-                  </ol>
+                      ))}
+
+                      {routeMode === "origin_to_destination" ? (
+                        <TourPlanStopPhotoCard
+                          place={destination}
+                          mapsApiKey={resolvedMapsKey}
+                          variant="destination"
+                          highlighted
+                          rankBadge={
+                            <span className="inline-flex items-center gap-1 rounded-full bg-orange-700/90 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                              D · Destination
+                            </span>
+                          }
+                          distanceBadge="Final destination"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
 
                   {/* Fare estimates */}
                   {builtPlan.fareEstimates?.length ? (
