@@ -1818,14 +1818,34 @@ function Index() {
       ? [route.evStation]
       : [];
   const routeEvIds = new Set(routeEvStations.map((s) => s.id));
-  const markers: MapMarker[] = tourMarkers.length
-    ? [...tourMarkers, ...baseMarkers.filter((p) => !tourMarkerIds.has(p.id))]
-    : routeEvStations.length
-      ? [
-          ...routeEvStations.map((s) => ({ ...s, kind: "evcar" as const })),
-          ...baseMarkers.filter((p) => !routeEvIds.has(p.id)),
-        ]
-      : baseMarkers;
+  const routePlanMarkers: MapMarker[] = useMemo(
+    () =>
+      routePlaces.map((p, i) => ({
+        ...p,
+        kind: i === 0 ? "route_first" : i === 1 ? "route_second" : "route_stop",
+        routeIndex: i + 1,
+        isRouteHighlight: i === 0 || i === 1,
+      })),
+    [routePlaces],
+  );
+  const routePlanMode = routePlanMarkers.length > 0;
+  const routePlanIds = new Set(routePlanMarkers.map((m) => m.id));
+
+  const markers: MapMarker[] = routePlanMode
+    ? [
+        ...routePlanMarkers,
+        ...routeEvStations
+          .filter((s) => !routePlanIds.has(s.id))
+          .map((s) => ({ ...s, kind: "evcar" as const })),
+      ]
+    : tourMarkers.length
+      ? tourMarkers
+      : routeEvStations.length
+        ? [
+            ...routeEvStations.map((s) => ({ ...s, kind: "evcar" as const })),
+            ...baseMarkers.filter((p) => !routeEvIds.has(p.id)),
+          ]
+        : baseMarkers;
 
   const routePanel = route ? (
     <div className="mt-3 rounded-lg border border-border bg-secondary/60 p-3">
@@ -2586,7 +2606,7 @@ function Index() {
   };
 
   const filteredMarkers: MapMarker[] = useMemo(() => {
-    if (tourMarkers.length || routeEvStations.length) return markers;
+    if (routePlanMode || tourMarkers.length || routeEvStations.length) return markers;
     if (activeCategory === "favourites") {
       return favoriteItems.map((f) => ({ ...f, kind: "sights" }));
     }
@@ -2594,7 +2614,7 @@ function Index() {
     if (!allowed) return markers;
     const filtered = markers.filter((m) => m.kind && allowed.includes(m.kind));
     return filtered.length > 0 ? filtered : markers;
-  }, [markers, tourMarkers.length, routeEvStations.length, activeCategory, favoriteItems]);
+  }, [markers, routePlanMode, tourMarkers.length, routeEvStations.length, activeCategory, favoriteItems]);
 
   const nearbyPickItems: NearbyPickItem[] = useMemo(() => {
     const refOrigin = userLocation ?? center;
@@ -3171,9 +3191,19 @@ function Index() {
         {routePlaces.map((p, i) => (
           <li
             key={p.id}
-            className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary px-2 py-1 text-[11px] text-secondary-foreground"
+            className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium ${
+              i === 0
+                ? "border-emerald-300 bg-emerald-50/90 text-emerald-950"
+                : i === 1
+                  ? "border-blue-300 bg-blue-50/90 text-blue-950"
+                  : "border-border bg-secondary text-secondary-foreground"
+            }`}
           >
-            <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[#8F3A00] text-[10px] font-bold text-white">
+            <span
+              className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${
+                i === 0 ? "bg-[#059669]" : i === 1 ? "bg-[#2563EB]" : "bg-[#8F3A00]"
+              }`}
+            >
               {i + 1}
             </span>
             <span className="max-w-36 truncate">{p.name}</span>
@@ -3306,7 +3336,7 @@ function Index() {
         <div className="relative h-full flex-1">
           <MapView
             center={center}
-            main={details && details.id !== CURRENT_LOCATION_ID ? details : null}
+            main={!routePlanMode && details && details.id !== CURRENT_LOCATION_ID ? details : null}
             markers={filteredMarkers}
             canSearch={Boolean(session) ? canSearch : true}
             onBlockedMapClick={() => {
