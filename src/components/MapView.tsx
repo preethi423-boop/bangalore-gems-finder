@@ -77,7 +77,11 @@ function loadMaps(): Promise<void> {
   return loaderPromise;
 }
 
-export type MapMarker = PlaceLite & { kind?: string };
+export type MapMarker = PlaceLite & {
+  kind?: string;
+  routeIndex?: number;
+  isRouteHighlight?: boolean;
+};
 
 export const MARKER_STYLE: Record<string, { color: string; glyph: string; label: string }> = {
   main: { color: "#8F3A00", glyph: "★", label: "Selected place" },
@@ -89,6 +93,9 @@ export const MARKER_STYLE: Record<string, { color: string; glyph: string; label:
   cafes: { color: "#D97706", glyph: "☕", label: "Cafes & eats" },
   evcar: { color: "#16A34A", glyph: "⚡", label: "Car EV" },
   evbike: { color: "#65A30D", glyph: "⚡", label: "Bike EV" },
+  route_first: { color: "#059669", glyph: "1", label: "1st Place" },
+  route_second: { color: "#2563EB", glyph: "2", label: "2nd Place" },
+  route_stop: { color: "#8F3A00", glyph: "•", label: "Route stop" },
 };
 
 function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
@@ -114,6 +121,110 @@ function buildPinSvgUrl(color: string, isMain: boolean): string {
 function buildClusterSvgUrl(count: number): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="42" viewBox="0 0 42 42"><circle cx="21" cy="21" r="19" fill="#8F3A00" fill-opacity="0.22"/><circle cx="21" cy="21" r="14" fill="#8F3A00" stroke="#ffffff" stroke-width="2.5"/><text x="21" y="25.5" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12" font-weight="700">${count}</text></svg>`;
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+function escapeOverlayText(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Animated HTML/CSS OverlayView marker for route plan stops.
+ * Clearly highlights 1st place (emerald) and 2nd place (royal blue) with
+ * dual pulsing radar rings, gentle bounce animation, and readable floating labels.
+ */
+function createRouteStopOverlay(
+  googleMaps: any,
+  mapInstance: any,
+  place: MapMarker,
+  onClick: () => void,
+) {
+  const idx = place.routeIndex ?? 1;
+  const isFirst = idx === 1;
+  const isSecond = idx === 2;
+  const isHighlighted = Boolean(place.isRouteHighlight || isFirst || isSecond);
+  const accent = isFirst ? "#059669" : isSecond ? "#2563EB" : "#8F3A00";
+  const ringColor = isFirst
+    ? "rgba(5, 150, 105, 0.55)"
+    : isSecond
+      ? "rgba(37, 99, 235, 0.55)"
+      : "rgba(143, 58, 0, 0.3)";
+  const badgePrefix = isFirst ? "1st" : isSecond ? "2nd" : `#${idx}`;
+  const shortName =
+    place.name.length > 26 ? `${place.name.slice(0, 25).trim()}…` : place.name;
+
+  class RouteStopOverlay extends googleMaps.OverlayView {
+    private container: HTMLDivElement | null = null;
+    private readonly position = new googleMaps.LatLng(place.lat, place.lng);
+
+    onAdd() {
+      const div = document.createElement("div");
+      div.style.position = "absolute";
+      div.style.cursor = "pointer";
+      div.style.userSelect = "none";
+      div.style.zIndex = isFirst ? "1200" : isSecond ? "1150" : String(1050 - idx);
+
+      const bounceClass = isFirst
+        ? "ns-route-pin-bounce"
+        : isSecond
+          ? "ns-route-pin-bounce-second"
+          : "";
+
+      div.innerHTML = `
+        <div style="position:relative;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);padding-bottom:4px;">
+          <div style="margin-bottom:5px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border-radius:9999px;background:#ffffff;border:2px solid ${accent};padding:3px 9px 3px 4px;box-shadow:0 8px 20px -4px rgba(15,23,42,0.34);font-family:system-ui,-apple-system,sans-serif;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;border-radius:9999px;background:${accent};color:#ffffff;font-size:10px;font-weight:800;padding:2px 6px;letter-spacing:0.02em;">${badgePrefix}</span>
+            <span style="font-size:11.5px;font-weight:700;color:#0f172a;max-width:170px;overflow:hidden;text-overflow:ellipsis;">${escapeOverlayText(shortName)}</span>
+          </div>
+          <div style="position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center;">
+            ${
+              isHighlighted
+                ? `<span class="ns-route-pulse-ring" style="background:${ringColor};"></span>
+                   <span class="ns-route-pulse-ring-2" style="background:${ringColor};"></span>`
+                : ""
+            }
+            <div class="${bounceClass}" style="position:relative;z-index:2;width:${isHighlighted ? "38px" : "32px"};height:${isHighlighted ? "38px" : "32px"};border-radius:9999px;background:${accent};border:3px solid #ffffff;box-shadow:0 6px 16px rgba(15,23,42,0.38);display:flex;align-items:center;justify-content:center;color:#ffffff;font-family:system-ui,-apple-system,sans-serif;font-size:${isHighlighted ? "16px" : "13px"};font-weight:800;">
+              ${idx}
+            </div>
+          </div>
+          <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid ${accent};margin-top:-3px;filter:drop-shadow(0 2px 2px rgba(15,23,42,0.25));"></div>
+        </div>
+      `;
+
+      div.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onClick();
+      });
+
+      this.container = div;
+      const panes = this.getPanes();
+      panes?.overlayMouseTarget?.appendChild(div);
+    }
+
+    draw() {
+      if (!this.container) return;
+      const projection = this.getProjection();
+      if (!projection) return;
+      const point = projection.fromLatLngToDivPixel(this.position);
+      if (!point) return;
+      this.container.style.left = `${point.x}px`;
+      this.container.style.top = `${point.y}px`;
+    }
+
+    onRemove() {
+      if (this.container && this.container.parentNode) {
+        this.container.parentNode.removeChild(this.container);
+      }
+      this.container = null;
+    }
+  }
+
+  const overlay = new RouteStopOverlay();
+  overlay.setMap(mapInstance);
+  return overlay;
 }
 
 type Props = {
@@ -372,7 +483,7 @@ export function MapView({
   const markersSignature = useMemo(() => {
     const mainKey = main ? `main:${main.id}:${main.lat}:${main.lng}:${main.name}` : "";
     const restKey = markers
-      .map((p) => `${p.id}:${p.lat}:${p.lng}:${p.kind ?? ""}:${p.name}`)
+      .map((p) => `${p.id}:${p.lat}:${p.lng}:${p.kind ?? ""}:${p.routeIndex ?? ""}:${p.isRouteHighlight ? 1 : 0}:${p.name}`)
       .join("|");
     return `${clusterBucket}::${mainKey}||${restKey}`;
   }, [main, markers, clusterBucket]);
@@ -414,7 +525,8 @@ export function MapView({
     }
 
     // Lightweight spatial grid clustering when zoomed out with many markers
-    const shouldCluster = clusterBucket > 0 && currentMarkers.length > 14;
+    const hasRouteMarkers = currentMarkers.some((m) => typeof m.routeIndex === "number");
+    const shouldCluster = !hasRouteMarkers && clusterBucket > 0 && currentMarkers.length > 14;
     const gridDeg = clusterBucket === 2 ? 0.028 : 0.011;
 
     if (shouldCluster) {
@@ -479,8 +591,25 @@ export function MapView({
       return;
     }
 
-    // Individual category pins
+    // Individual category pins (or animated numbered overlays for route plan stops)
     currentMarkers.forEach((p) => {
+      if (typeof p.routeIndex === "number") {
+        const overlay = createRouteStopOverlay(window.google.maps, map.current, p, () => {
+          if (!canSearchRef.current) {
+            blockedClickRef.current?.();
+            return;
+          }
+          if (enablePreviewRef.current) {
+            setPreviewPlace(p);
+            map.current?.panTo({ lat: p.lat, lng: p.lng });
+          } else {
+            markerClickRef.current?.(p);
+          }
+        });
+        drawn.current.push(overlay);
+        return;
+      }
+
       const style = MARKER_STYLE[p.kind ?? ""] ?? { color: "#15803D", glyph: "", label: "Place" };
       const marker = new window.google.maps.Marker({
         position: { lat: p.lat, lng: p.lng },
@@ -529,8 +658,36 @@ export function MapView({
     });
     const bounds = new window.google.maps.LatLngBounds();
     path.forEach((pt: any) => bounds.extend(pt));
-    map.current.fitBounds(bounds, 60);
+    latestMarkersRef.current.markers
+      .filter((m) => typeof m.routeIndex === "number")
+      .forEach((m) => bounds.extend({ lat: m.lat, lng: m.lng }));
+    map.current.fitBounds(bounds, { top: 96, right: 72, bottom: 72, left: 72 });
   }, [mapReady, routePolyline]);
+
+  // Keep all user-selected route plan stops clearly framed even before Plan route is clicked
+  const routeStopsBoundsKey = useMemo(
+    () =>
+      markers
+        .filter((m) => typeof m.routeIndex === "number")
+        .map((m) => `${m.routeIndex}:${m.lat.toFixed(5)},${m.lng.toFixed(5)}`)
+        .join("|"),
+    [markers],
+  );
+
+  useEffect(() => {
+    if (!mapReady || !map.current || !window.google?.maps || !routeStopsBoundsKey) return;
+    if (routePolyline) return; // handled together with polyline above
+    const routePts = latestMarkersRef.current.markers.filter((m) => typeof m.routeIndex === "number");
+    if (routePts.length === 1) {
+      map.current.panTo({ lat: routePts[0].lat, lng: routePts[0].lng });
+      return;
+    }
+    if (routePts.length >= 2) {
+      const bounds = new window.google.maps.LatLngBounds();
+      routePts.forEach((m) => bounds.extend({ lat: m.lat, lng: m.lng }));
+      map.current.fitBounds(bounds, { top: 96, right: 72, bottom: 72, left: 72 });
+    }
+  }, [mapReady, routeStopsBoundsKey, routePolyline]);
 
   const refOrigin = userLocation ?? center;
   const previewDistance = previewPlace
