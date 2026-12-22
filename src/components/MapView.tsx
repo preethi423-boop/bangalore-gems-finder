@@ -81,6 +81,7 @@ export type MapMarker = PlaceLite & {
   kind?: string;
   routeIndex?: number;
   isRouteHighlight?: boolean;
+  isCompact?: boolean;
 };
 
 export const MARKER_STYLE: Record<string, { color: string; glyph: string; label: string }> = {
@@ -280,6 +281,9 @@ export function MapView({
   const userLocMarkerRef = useRef<any>(null);
   const userLocHaloRef = useRef<any>(null);
   const line = useRef<any>(null);
+  const routeHaloRef = useRef<any>(null);
+  const routeFlowRef = useRef<any>(null);
+  const routeAnimRafRef = useRef<number | null>(null);
   const poiRef = useRef(onPoiSelect);
   poiRef.current = onPoiSelect;
   const markerClickRef = useRef(onMarkerClick);
@@ -483,7 +487,7 @@ export function MapView({
   const markersSignature = useMemo(() => {
     const mainKey = main ? `main:${main.id}:${main.lat}:${main.lng}:${main.name}` : "";
     const restKey = markers
-      .map((p) => `${p.id}:${p.lat}:${p.lng}:${p.kind ?? ""}:${p.routeIndex ?? ""}:${p.isRouteHighlight ? 1 : 0}:${p.name}`)
+      .map((p) => `${p.id}:${p.lat}:${p.lng}:${p.kind ?? ""}:${p.routeIndex ?? ""}:${p.isRouteHighlight ? 1 : 0}:${p.isCompact ? 1 : 0}:${p.name}`)
       .join("|");
     return `${clusterBucket}::${mainKey}||${restKey}`;
   }, [main, markers, clusterBucket]);
@@ -611,15 +615,19 @@ export function MapView({
       }
 
       const style = MARKER_STYLE[p.kind ?? ""] ?? { color: "#15803D", glyph: "", label: "Place" };
+      const compactPin = Boolean(p.isCompact || hasRouteMarkers);
+      const pinW = compactPin ? 20 : 30;
+      const pinH = compactPin ? 25 : 37;
       const marker = new window.google.maps.Marker({
         position: { lat: p.lat, lng: p.lng },
         map: map.current,
         title: p.name,
-        zIndex: p.kind?.startsWith("ev") ? 500 : 10,
+        opacity: compactPin ? 0.86 : 1,
+        zIndex: p.kind?.startsWith("ev") ? (compactPin ? 450 : 500) : compactPin ? 8 : 10,
         icon: {
           url: buildPinSvgUrl(style.color, false),
-          scaledSize: new window.google.maps.Size(30, 37),
-          anchor: new window.google.maps.Point(15, 36),
+          scaledSize: new window.google.maps.Size(pinW, pinH),
+          anchor: new window.google.maps.Point(pinW / 2, pinH - 1),
         },
       });
       marker.addListener("click", () => {
@@ -640,28 +648,127 @@ export function MapView({
 
   useEffect(() => {
     if (!mapReady || !map.current || !window.google?.maps) return;
-    if (line.current) {
-      line.current.setMap(null);
-      line.current = null;
-    }
+
+    const clearRouteLayers = () => {
+      if (routeAnimRafRef.current !== null) {
+        window.cancelAnimationFrame(routeAnimRafRef.current);
+        routeAnimRafRef.current = null;
+      }
+      if (routeFlowRef.current) {
+        routeFlowRef.current.setMap(null);
+        routeFlowRef.current = null;
+      }
+      if (line.current) {
+        line.current.setMap(null);
+        line.current = null;
+      }
+      if (routeHaloRef.current) {
+        routeHaloRef.current.setMap(null);
+        routeHaloRef.current = null;
+      }
+    };
+
+    clearRouteLayers();
     if (!routePolyline) return;
+
     const path = window.google.maps.geometry?.encoding?.decodePath
       ? window.google.maps.geometry.encoding.decodePath(routePolyline)
       : decodePolyline(routePolyline);
     if (!path || path.length === 0) return;
+
+    // 1. Soft amber glow halo underneath the route
+    routeHaloRef.current = new window.google.maps.Polyline({
+      path,
+      map: map.current,
+      strokeColor: "#F59E0B",
+      strokeOpacity: 0.24,
+      strokeWeight: 12,
+      clickable: false,
+      zIndex: 20,
+    });
+
+    // 2. Solid Namma-Spot brand base route line
     line.current = new window.google.maps.Polyline({
       path,
       map: map.current,
       strokeColor: "#8F3A00",
       strokeOpacity: 0.92,
-      strokeWeight: 5,
+      strokeWeight: 5.5,
+      clickable: false,
+      zIndex: 25,
     });
+
+    // 3. Animated flowing directional dashes + gliding arrow indicator from 1st -> 2nd stop
+    const dashSymbol = {
+      path: "M 0,-1 0,1",
+      strokeOpacity: 0.92,
+      strokeColor: "#FEF3C7",
+      strokeWeight: 2.8,
+      scale: 3.4,
+    };
+
+    const arrowSymbol = {
+      path: window.google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+      scale: 5.2,
+      strokeColor: "#FFFFFF",
+      strokeWeight: 2.2,
+      fillColor: "#8F3A00",
+      fillOpacity: 1,
+    };
+
+    const flowLine = new window.google.maps.Polyline({
+      path,
+      map: map.current,
+      strokeOpacity: 0,
+      clickable: false,
+      zIndex: 30,
+      icons: [
+        { icon: dashSymbol, offset: "0px", repeat: "22px" },
+        { icon: arrowSymbol, offset: "0%" },
+      ],
+    });
+    routeFlowRef.current = flowLine;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!prefersReducedMotion) {
+      let lastTs: number | null = null;
+      let dashOffsetPx = 0;
+      let arrowPct = 0;
+
+      const step = (ts: number) => {
+        if (!routeFlowRef.current) return;
+        if (lastTs === null) lastTs = ts;
+        const dt = Math.min(ts - lastTs, 100);
+        lastTs = ts;
+
+        dashOffsetPx = (dashOffsetPx + (dt / 1000) * 26) % 22;
+        arrowPct = (arrowPct + (dt / 8500) * 100) % 100;
+
+        const icons = routeFlowRef.current.get("icons");
+        if (icons && icons.length >= 2) {
+          icons[0].offset = `${dashOffsetPx.toFixed(1)}px`;
+          icons[1].offset = `${arrowPct.toFixed(2)}%`;
+          routeFlowRef.current.set("icons", icons);
+        }
+
+        routeAnimRafRef.current = window.requestAnimationFrame(step);
+      };
+
+      routeAnimRafRef.current = window.requestAnimationFrame(step);
+    }
+
     const bounds = new window.google.maps.LatLngBounds();
     path.forEach((pt: any) => bounds.extend(pt));
     latestMarkersRef.current.markers
       .filter((m) => typeof m.routeIndex === "number")
       .forEach((m) => bounds.extend({ lat: m.lat, lng: m.lng }));
     map.current.fitBounds(bounds, { top: 96, right: 72, bottom: 72, left: 72 });
+
+    return clearRouteLayers;
   }, [mapReady, routePolyline]);
 
   // Keep all user-selected route plan stops clearly framed even before Plan route is clicked
