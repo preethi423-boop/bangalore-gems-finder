@@ -20,6 +20,38 @@ export interface NotificationRecipientOption {
   displayName: string;
 }
 
+export interface NotificationEmailStats {
+  sendCount: number;
+  lastSentAt: string | null;
+  lastSentCount: number;
+  lastTotalRecipients: number;
+  lastFailedCount: number;
+  lastStatus: "completed" | "partial" | "failed" | null;
+}
+
+export interface AdminEmailStatusResponse {
+  configured: boolean;
+  provider: "resend" | "brevo" | "smtp" | null;
+  providerLabel: string;
+  fromEmail: string;
+  fromName: string;
+  replyTo: string;
+  mailableUserCount: number;
+}
+
+export interface AdminSendNotificationEmailResult {
+  ok: boolean;
+  isTest: boolean;
+  notificationId: string;
+  provider: "resend" | "brevo" | "smtp";
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  status: "completed" | "partial" | "failed";
+  errorSummary: string | null;
+  sentAt: string;
+}
+
 export interface AdminNotificationRow {
   id: string;
   title: string;
@@ -39,6 +71,7 @@ export interface AdminNotificationRow {
   updated_at: string;
   readCount: number;
   isPushPopup?: boolean;
+  emailStats?: NotificationEmailStats;
 }
 
 export interface UserNotificationItem {
@@ -90,7 +123,7 @@ async function resolveSessionUser(accessToken?: string | null) {
     throw new Error(userErr?.message || "Unauthorized: invalid session.");
   }
 
-  return { supabaseAdmin, db, userId: userData.user.id };
+  return { supabaseAdmin, db, userId: userData.user.id, userEmail: userData.user.email ?? null };
 }
 
 async function resolveAdminSession(accessToken?: string | null) {
@@ -106,6 +139,54 @@ async function resolveAdminSession(accessToken?: string | null) {
     throw new Error("Forbidden: admin access required.");
   }
   return ctx;
+}
+
+async function listAllAuthUsersWithProfiles(
+  supabaseAdmin: any,
+  db: any,
+): Promise<NotificationRecipientOption[]> {
+  const allAuthUsers: Array<{
+    id: string;
+    email?: string | null;
+    user_metadata?: Record<string, unknown>;
+  }> = [];
+
+  let page = 1;
+  const perPage = 200;
+  while (true) {
+    const { data: pageData, error } = await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage,
+    });
+    if (error) throw new Error(`Failed to list users: ${error.message}`);
+    const batch = pageData?.users ?? [];
+    allAuthUsers.push(...batch);
+    if (batch.length < perPage) break;
+    page += 1;
+  }
+
+  const { data: profiles } = await db.from("profiles").select("user_id, display_name");
+  const profileMap = new Map<string, string>();
+  for (const p of profiles ?? []) {
+    if (p.user_id && p.display_name) profileMap.set(p.user_id, p.display_name);
+  }
+
+  const recipients: NotificationRecipientOption[] = allAuthUsers.map((u) => {
+    const metaName =
+      typeof u.user_metadata?.full_name === "string"
+        ? u.user_metadata.full_name.trim()
+        : typeof u.user_metadata?.name === "string"
+          ? u.user_metadata.name.trim()
+          : "";
+    return {
+      userId: u.id,
+      email: u.email ?? "",
+      displayName: profileMap.get(u.id) || metaName || u.email?.split("@")[0] || "User",
+    };
+  });
+
+  recipients.sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return recipients;
 }
 
 function normalizeOptionalUrl(value?: string | null): string | null {
@@ -129,49 +210,114 @@ export const adminListNotificationRecipients = createServerFn({ method: "POST" }
   }))
   .handler(async ({ data }): Promise<NotificationRecipientOption[]> => {
     const { supabaseAdmin, db } = await resolveAdminSession(data?.accessToken);
+    return listAllAuthUsersWithProfiles(supabaseAdmin, db);
+  });
 
-    const allAuthUsers: Array<{
-      id: string;
-      email?: string | null;
-      user_metadata?: Record<string, unknown>;
-    }> = [];
+export const adminGetEmailNotificationStatus = createServerFn({ method: "POST" })
+  .inputValidator((input?: { accessToken?: string }) => ({
+    accessToken: typeof input?.accessToken === "string" ? input.accessToken : undefined,
+  }))
+  .handler(async ({ data }): Promise<AdminEmailStatusResponse> => {
+    const { supabaseAdmin, db } = await resolveAdminSession(data?.accessToken);
+    const { getEmailProviderStatus, deduplicateRecipients } = await import(
+      "./email-notifications.server"
+    );
+    const providerStatus = getEmailProviderStatus();
+    const recipients = await listAllAuthUsersWithProfiles(supabaseAdmin, db);
+    const uniqueMailable = deduplicateRecipients(
+      recipients.map((r) => ({ email: r.email, displayName: r.displayName })),
+    );
 
-    let page = 1;
-    const perPage = 200;
-    while (true) {
-      const { data: pageData, error } = await supabaseAdmin.auth.admin.listUsers({
-        page,
-        perPage,
-      });
-      if (error) throw new Error(`Failed to list users: ${error.message}`);
-      const batch = pageData?.users ?? [];
-      allAuthUsers.push(...batch);
-      if (batch.length < perPage) break;
-      page += 1;
+    return {
+      ...providerStatus,
+      mailableUserCount: uniqueMailable.length,
+    };
+  });
+
+export const adminSendNotificationEmailToAll = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        accessToken: z.string().optional(),
+        notificationId: z.string().uuid("Select a valid notification."),
+        testEmail: z.string().trim().email("Enter a valid test email address.").nullable().optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }): Promise<AdminSendNotificationEmailResult> => {
+    const { supabaseAdmin, db, userId } = await resolveAdminSession(data.accessToken);
+    const { buildNotificationEmail, sendBulkNotificationEmails } = await import(
+      "./email-notifications.server"
+    );
+
+    const { data: notificationRow, error: notifErr } = await db
+      .from("user_notifications")
+      .select("id,title,message,category,app_version,action_url,action_label")
+      .eq("id", data.notificationId)
+      .maybeSingle();
+
+    if (notifErr) {
+      throw new Error(toErrorMessage(notifErr, "Could not load notification details."));
+    }
+    if (!notificationRow) {
+      throw new Error("Notification was not found.");
     }
 
-    const { data: profiles } = await db.from("profiles").select("user_id, display_name");
-    const profileMap = new Map<string, string>();
-    for (const p of profiles ?? []) {
-      if (p.user_id && p.display_name) profileMap.set(p.user_id, p.display_name);
+    const parsedTitle = parsePushPopupTitle(notificationRow.title);
+    const payload = {
+      id: notificationRow.id as string,
+      title: parsedTitle.title,
+      message: notificationRow.message as string,
+      category: (notificationRow.category || "general") as NotificationCategory,
+      appVersion: (notificationRow.app_version as string | null) ?? null,
+      actionUrl: (notificationRow.action_url as string | null) ?? null,
+      actionLabel: (notificationRow.action_label as string | null) ?? null,
+    };
+
+    const isTest = Boolean(data.testEmail);
+    const recipients = isTest
+      ? [{ email: data.testEmail!, displayName: "Admin" }]
+      : (await listAllAuthUsersWithProfiles(supabaseAdmin, db)).map((r) => ({
+          email: r.email,
+          displayName: r.displayName,
+        }));
+
+    const result = await sendBulkNotificationEmails(recipients, payload);
+    const sentAt = new Date().toISOString();
+    const errorSummary = result.errors.length > 0 ? result.errors.join(" | ").slice(0, 1000) : null;
+
+    if (!isTest) {
+      try {
+        const preview = buildNotificationEmail(payload);
+        await db.from("notification_email_logs").insert({
+          notification_id: payload.id,
+          subject: preview.subject,
+          provider: result.provider,
+          total_recipients: result.totalRecipients,
+          sent_count: result.sentCount,
+          failed_count: result.failedCount,
+          status: result.status,
+          error_summary: errorSummary,
+          sent_by: userId,
+          created_at: sentAt,
+        });
+      } catch {
+        // Non-blocking if migration 0017_notification_email_logs.sql has not been applied yet
+      }
     }
 
-    const recipients: NotificationRecipientOption[] = allAuthUsers.map((u) => {
-      const metaName =
-        typeof u.user_metadata?.full_name === "string"
-          ? u.user_metadata.full_name.trim()
-          : typeof u.user_metadata?.name === "string"
-            ? u.user_metadata.name.trim()
-            : "";
-      return {
-        userId: u.id,
-        email: u.email ?? "",
-        displayName: profileMap.get(u.id) || metaName || u.email?.split("@")[0] || "User",
-      };
-    });
-
-    recipients.sort((a, b) => a.displayName.localeCompare(b.displayName));
-    return recipients;
+    return {
+      ok: result.sentCount > 0,
+      isTest,
+      notificationId: payload.id,
+      provider: result.provider,
+      totalRecipients: result.totalRecipients,
+      sentCount: result.sentCount,
+      failedCount: result.failedCount,
+      status: result.status,
+      errorSummary,
+      sentAt,
+    };
   });
 
 export const adminListNotifications = createServerFn({ method: "POST" })
@@ -203,6 +349,35 @@ export const adminListNotifications = createServerFn({ method: "POST" })
       }
     }
 
+    const emailStatsMap = new Map<string, NotificationEmailStats>();
+    try {
+      const { data: emailLogs, error: logsErr } = await db
+        .from("notification_email_logs")
+        .select("notification_id,sent_count,total_recipients,failed_count,status,created_at")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (!logsErr && Array.isArray(emailLogs)) {
+        for (const log of emailLogs) {
+          if (!log.notification_id) continue;
+          const existing = emailStatsMap.get(log.notification_id);
+          if (!existing) {
+            emailStatsMap.set(log.notification_id, {
+              sendCount: 1,
+              lastSentAt: log.created_at ?? null,
+              lastSentCount: Number(log.sent_count) || 0,
+              lastTotalRecipients: Number(log.total_recipients) || 0,
+              lastFailedCount: Number(log.failed_count) || 0,
+              lastStatus: (log.status as NotificationEmailStats["lastStatus"]) ?? null,
+            });
+          } else {
+            existing.sendCount += 1;
+          }
+        }
+      }
+    } catch {
+      // Optional table before migration 0017 is applied
+    }
+
     return (rows ?? []).map((row: any) => {
       const parsed = parsePushPopupTitle(row.title);
       return {
@@ -210,6 +385,7 @@ export const adminListNotifications = createServerFn({ method: "POST" })
         title: parsed.title,
         isPushPopup: parsed.isPushPopup,
         readCount: readCounts.get(row.id) ?? 0,
+        emailStats: emailStatsMap.get(row.id),
       };
     }) as AdminNotificationRow[];
   });
