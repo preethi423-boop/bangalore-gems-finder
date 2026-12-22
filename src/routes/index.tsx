@@ -1836,7 +1836,10 @@ function Index() {
         ...routePlanMarkers,
         ...routeEvStations
           .filter((s) => !routePlanIds.has(s.id))
-          .map((s) => ({ ...s, kind: "evcar" as const })),
+          .map((s) => ({ ...s, kind: "evcar" as const, isCompact: true })),
+        ...baseMarkers
+          .filter((p) => !routePlanIds.has(p.id) && !routeEvIds.has(p.id))
+          .map((p) => ({ ...p, isCompact: true })),
       ]
     : tourMarkers.length
       ? tourMarkers
@@ -2606,7 +2609,26 @@ function Index() {
   };
 
   const filteredMarkers: MapMarker[] = useMemo(() => {
-    if (routePlanMode || tourMarkers.length || routeEvStations.length) return markers;
+    if (routePlanMode) {
+      const pinnedRouteStops = markers.filter((m) => typeof m.routeIndex === "number");
+      const nearbyRouteMarkers = markers.filter((m) => typeof m.routeIndex !== "number");
+      if (activeCategory === "favourites") {
+        const favCompact = favoriteItems
+          .filter((f) => !routePlanIds.has(f.id))
+          .map((f) => ({ ...f, kind: "sights", isCompact: true }));
+        return [...pinnedRouteStops, ...favCompact];
+      }
+      const allowed = CATEGORY_GROUP_KEYS[activeCategory];
+      if (!allowed) return markers;
+      const filteredNearby = nearbyRouteMarkers.filter(
+        (m) => m.kind && allowed.includes(m.kind),
+      );
+      return [
+        ...pinnedRouteStops,
+        ...(filteredNearby.length > 0 ? filteredNearby : nearbyRouteMarkers),
+      ];
+    }
+    if (tourMarkers.length || routeEvStations.length) return markers;
     if (activeCategory === "favourites") {
       return favoriteItems.map((f) => ({ ...f, kind: "sights" }));
     }
@@ -2614,7 +2636,7 @@ function Index() {
     if (!allowed) return markers;
     const filtered = markers.filter((m) => m.kind && allowed.includes(m.kind));
     return filtered.length > 0 ? filtered : markers;
-  }, [markers, routePlanMode, tourMarkers.length, routeEvStations.length, activeCategory, favoriteItems]);
+  }, [markers, routePlanMode, routePlanIds, tourMarkers.length, routeEvStations.length, activeCategory, favoriteItems]);
 
   const nearbyPickItems: NearbyPickItem[] = useMemo(() => {
     const refOrigin = userLocation ?? center;
