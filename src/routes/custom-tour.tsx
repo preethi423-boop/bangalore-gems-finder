@@ -27,6 +27,7 @@ import {
   Zap,
 } from "lucide-react";
 import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate";
+import { CustomTourPlaceCard, CustomTourPlaceThumb } from "@/components/CustomTourPlaceCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -120,10 +121,6 @@ function categoryIcon(key: CustomTourCategory) {
     default:
       return <Star className="size-3.5" />;
   }
-}
-
-function categoryLabel(key: CustomTourCategory): string {
-  return CUSTOM_TOUR_CATEGORIES.find((c) => c.key === key)?.shortLabel ?? key;
 }
 
 function openExternalGoogleMaps(
@@ -222,13 +219,29 @@ function CustomTourPage() {
   );
   const [savedPlansOpen, setSavedPlansOpen] = useState(false);
 
+  const [resolvedMapsKey, setResolvedMapsKey] = useState<string>(
+    () =>
+      activeUserKey() ||
+      effectiveMapsKey() ||
+      ((import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY as string | undefined) ?? ""),
+  );
+
   const resolveApiKey = useCallback(async (): Promise<string> => {
     const direct = activeUserKey() || effectiveMapsKey();
-    if (direct) return direct;
+    if (direct) {
+      setResolvedMapsKey(direct);
+      return direct;
+    }
     const envKey =
       (import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY as string | undefined) ?? "";
-    if (envKey) return envKey;
+    if (envKey) {
+      setResolvedMapsKey(envKey);
+      return envKey;
+    }
     const serverKey = await getDefaultMapsKey().catch(() => "");
+    if (serverKey) {
+      setResolvedMapsKey(serverKey);
+    }
     return serverKey || "";
   }, []);
 
@@ -834,11 +847,14 @@ function CustomTourPage() {
                 {destSearchResults.map((item) => (
                   <li
                     key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-3"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-2.5"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{item.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{item.address}</p>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <CustomTourPlaceThumb place={item} mapsApiKey={resolvedMapsKey} size="md" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{item.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{item.address}</p>
+                      </div>
                     </div>
                     <Button
                       type="button"
@@ -943,6 +959,11 @@ function CustomTourPage() {
                             {stop.rank}
                           </span>
                         )}
+                        <CustomTourPlaceThumb
+                          place={stop.place}
+                          mapsApiKey={resolvedMapsKey}
+                          size="sm"
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="font-semibold text-foreground">{stop.place.name}</p>
@@ -1174,19 +1195,26 @@ function CustomTourPage() {
                         Clear
                       </button>
                     </div>
-                    <div className="mt-2 max-h-[140px] space-y-2 overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
+                    <div className="mt-2 max-h-[240px] space-y-2 overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
                       {extraResults.map((place) => {
                         const added = selectedIds.has(place.id);
                         return (
                           <div
                             key={`extra-${place.id}`}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card p-2.5"
+                            className="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-card p-2"
                           >
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold">{place.name}</p>
-                              <p className="truncate text-[11px] text-muted-foreground">
-                                {place.address}
-                              </p>
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <CustomTourPlaceThumb
+                                place={place}
+                                mapsApiKey={resolvedMapsKey}
+                                size="md"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold">{place.name}</p>
+                                <p className="truncate text-[11px] text-muted-foreground">
+                                  {place.address}
+                                </p>
+                              </div>
                             </div>
                             <Button
                               type="button"
@@ -1243,99 +1271,19 @@ function CustomTourPage() {
                     ) : null}
                   </div>
                   <div
-                    className="max-h-[340px] min-w-0 w-full space-y-2.5 overflow-x-hidden overflow-y-scroll pr-1.5 [scrollbar-gutter:stable]"
+                    className="max-h-[580px] min-w-0 w-full grid grid-cols-2 gap-2.5 overflow-x-hidden overflow-y-scroll pr-1.5 pb-1 sm:grid-cols-3 [scrollbar-gutter:stable]"
                     aria-label="Selectable tour places"
                   >
-                  {filteredCandidates.map((cand: CustomTourCandidate) => {
-                    const added = selectedIds.has(cand.place.id);
-                    return (
-                      <article
+                    {filteredCandidates.map((cand: CustomTourCandidate) => (
+                      <CustomTourPlaceCard
                         key={cand.place.id}
-                        className={`w-full min-w-0 overflow-hidden flex flex-col justify-between rounded-xl border p-3 transition ${
-                          added
-                            ? "border-primary bg-primary/5 shadow-sm"
-                            : "border-border bg-card hover:border-primary/40"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex min-w-0 items-start justify-between gap-2">
-                            <h3 className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground">
-                              {cand.place.name}
-                            </h3>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={added ? "default" : "outline"}
-                              className="h-7 shrink-0 gap-1 px-2.5 text-xs"
-                              aria-pressed={added}
-                              onClick={() => togglePlace(cand.place)}
-                            >
-                              {added ? (
-                                <>
-                                  <Check className="size-3.5" />
-                                  Added
-                                </>
-                              ) : (
-                                <>
-                                  <Plus className="size-3.5" />
-                                  Add
-                                </>
-                              )}
-                            </Button>
-                          </div>
-
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            {cand.categories.map((cat) => (
-                              <Badge
-                                key={`${cand.place.id}-${cat}`}
-                                variant="secondary"
-                                className="gap-1 text-[10px]"
-                              >
-                                {categoryIcon(cat)}
-                                {categoryLabel(cat)}
-                              </Badge>
-                            ))}
-                            <Badge variant="outline" className="text-[10px]">
-                              {cand.placement === "at_destination"
-                                ? `${cand.distanceFromDestKm} km from ${destination.name}`
-                                : cand.distanceAlongKm !== undefined
-                                  ? `~${cand.distanceAlongKm} km along route`
-                                  : "Along route"}
-                            </Badge>
-                          </div>
-
-                          {cand.place.address ? (
-                            <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-                              {cand.place.address}
-                            </p>
-                          ) : null}
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs">
-                          <div className="flex items-center gap-1.5">
-                            {cand.place.rating ? (
-                              <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                                <Star className="size-3.5 fill-amber-400 text-amber-400" />
-                                {cand.place.rating.toFixed(1)}
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">Unrated</span>
-                            )}
-                            {cand.place.ratingCount ? (
-                              <span className="text-[11px] text-muted-foreground">
-                                ({cand.place.ratingCount.toLocaleString("en-IN")} reviews)
-                              </span>
-                            ) : null}
-                          </div>
-                          {cand.place.primaryType ? (
-                            <span className="truncate text-[11px] text-muted-foreground">
-                              {cand.place.primaryType}
-                            </span>
-                          ) : null}
-                        </div>
-                      </article>
-                    );
-                  })}
+                        candidate={cand}
+                        destinationName={destination.name}
+                        added={selectedIds.has(cand.place.id)}
+                        onToggle={togglePlace}
+                        mapsApiKey={resolvedMapsKey}
+                      />
+                    ))}
                   </div>
                 </div>
               )}
@@ -1439,7 +1387,7 @@ function CustomTourPage() {
                     or meditation place to build your custom tour plan.
                   </div>
                 ) : (
-                  <ol className="mt-3 max-h-[116px] min-w-0 w-full space-y-2 overflow-x-hidden overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
+                  <ol className="mt-3 max-h-[210px] min-w-0 w-full space-y-2 overflow-x-hidden overflow-y-scroll pr-1 [scrollbar-gutter:stable]">
                     {selectedPlaces.map((place, idx) => (
                       <li
                         key={`sel-${place.id}`}
@@ -1448,6 +1396,11 @@ function CustomTourPage() {
                         <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
                           {idx + 1}
                         </span>
+                        <CustomTourPlaceThumb
+                          place={place}
+                          mapsApiKey={resolvedMapsKey}
+                          size="sm"
+                        />
                         <div className="min-w-0 flex-1 overflow-hidden">
                           <p className="line-clamp-2 break-words [overflow-wrap:anywhere] font-medium leading-snug text-foreground">{place.name}</p>
                           {place.rating ? (
