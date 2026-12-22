@@ -262,3 +262,70 @@
     animation: none;
   }
 }
+
+/* Highlighted route plan stop markers (1st & 2nd place animations) */
+@keyframes ns-route-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.7);
+    opacity: 0.85;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(2.15);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.15);
+    opacity: 0;
+  }
+}
+
+@keyframes ns-route-bounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  45% {
+    transform: translateY(-7px) scale(1.06);
+  }
+  70% {
+    transform: translateY(-2px) scale(1.02);
+  }
+}
+
+.ns-route-pulse-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: ns-route-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ns-route-pulse-ring-2 {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: ns-route-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) 0.7s infinite;
+}
+
+.ns-route-pin-bounce {
+  animation: ns-route-bounce 1.85s ease-in-out infinite;
+}
+
+.ns-route-pin-bounce-second {
+  animation: ns-route-bounce 1.85s ease-in-out 0.45s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-route-pulse-ring,
+  .ns-route-pulse-ring-2,
+  .ns-route-pin-bounce,
+  .ns-route-pin-bounce-second {
+    animation: none;
+  }
+}
