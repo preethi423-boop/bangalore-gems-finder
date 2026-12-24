@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { PlaceLite, PlaceDetails, NearbyGroup, PlaceSuggestion } from "./places.functions";
 import { explorationSignal } from "./access-session";
+import { trackGoogleApiUsage } from "./google-api-usage";
 import { photoResource, readPlacePhotos } from "./place-photos";
 import {
   getEVRouteCheckpoints,
@@ -128,6 +129,7 @@ async function call(url: string, key: string, mask: string, body?: unknown) {
 
 export async function searchPlacesWithKey(key: string, query: string): Promise<PlaceLite[]> {
   if (!query.trim()) return [];
+  trackGoogleApiUsage({ actionType: "search", apiKey: key, queryText: query });
   const json = await call(`${PLACES}/places:searchText`, key, LITE_MASK, {
     textQuery: query,
     maxResultCount: 8,
@@ -159,6 +161,7 @@ export async function autocompletePlacesWithKey(
 ): Promise<PlaceSuggestion[]> {
   const q = query.trim();
   if (q.length < 3) return [];
+  trackGoogleApiUsage({ actionType: "autocomplete", apiKey: key, queryText: q });
   const biasCenter = center ? { latitude: center.lat, longitude: center.lng } : BLR;
   const mergedSignal = combineSignals(explorationSignal(), signal);
   const res = await fetch(`${PLACES}/places:autocomplete`, {
@@ -220,6 +223,7 @@ export async function autocompletePlacesWithKey(
 }
 
 export async function getPlaceDetailsWithKey(key: string, placeId: string): Promise<PlaceDetails> {
+  trackGoogleApiUsage({ actionType: "place_details", apiKey: key, queryText: placeId });
   const mask =
     "id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,editorialSummary,nationalPhoneNumber,websiteUri,googleMapsUri,reviews,photos,accessibilityOptions,parkingOptions,regularOpeningHours";
   const p: any = await call(`${PLACES}/places/${encodeURIComponent(placeId)}`, key, mask);
@@ -260,6 +264,7 @@ export async function getNearbyWithKey(
   lng: number,
   rangeKm = 5,
 ): Promise<NearbyGroup[]> {
+  trackGoogleApiUsage({ actionType: "nearby", apiKey: key, queryText: `${lat.toFixed(3)},${lng.toFixed(3)} (${rangeKm}km)` });
   const center = { latitude: lat, longitude: lng };
   const scale = (rangeKm > 0 ? rangeKm : 5) / 5;
   return Promise.all(
@@ -318,6 +323,7 @@ export async function computeEVRouteWithKey(
   stations: PlaceLite[],
   rangeKm: number,
 ): Promise<RouteResult> {
+  trackGoogleApiUsage({ actionType: "route", apiKey: key, queryText: `EV route -> ${destination.name}` });
   explorationSignal();
 
   const straightLineMeters = haversineMeters(origin, destination);
@@ -992,6 +998,7 @@ export async function computeRouteWithKey(
   mode: "DRIVE" | "WALK" | "TWO_WHEELER" = "DRIVE",
   intermediates: Array<{ lat: number; lng: number }> = [],
 ): Promise<RouteResult> {
+  trackGoogleApiUsage({ actionType: "route", apiKey: key, queryText: intermediates.length ? `${mode} (${intermediates.length} stops)` : mode });
   const json: any = await call(
     ROUTES,
     key,

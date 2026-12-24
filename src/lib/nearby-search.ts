@@ -1,4 +1,5 @@
 import type { PlaceLite } from "@/lib/places.functions";
+import { trackGoogleApiUsage } from "@/lib/google-api-usage";
 
 export type LatLng = { lat: number; lng: number };
 
@@ -97,6 +98,7 @@ export async function searchPlacesWithLocation(params: {
   const radiusKm = params.radiusKm && params.radiusKm > 0 ? params.radiusKm : 5;
   const radiusMeters = Math.min(Math.max(radiusKm * 1000, 500), 50_000);
 
+  trackGoogleApiUsage({ actionType: "nearby", apiKey: params.apiKey, queryText: cleanedQuery });
   const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST",
     headers: {

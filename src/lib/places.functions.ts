@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSubscriptionAccess } from "./subscription.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { photoResource, readPlacePhotos, type PlacePhoto } from "./place-photos";
+import type { GoogleApiActionType } from "./google-api-usage";
 
 const GATEWAY = "https://connector-gateway.lovable.dev/google_maps";
 
@@ -80,6 +81,32 @@ function buildHeaders(mask: string): Record<string, string> {
   };
 }
 
+async function logServerGoogleApiUsage(actionType: GoogleApiActionType, queryText?: string | null) {
+  try {
+    const [{ getRequest }, { supabaseAdmin }] = await Promise.all([
+      import("@tanstack/react-start/server"),
+      import("@/integrations/supabase/client.server"),
+    ]);
+    const authHeader = getRequest().headers.get("authorization") ?? "";
+    const token = authHeader.toLowerCase().startsWith("bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    if (!token) return;
+    const { data: userData } = await supabaseAdmin.auth.getUser(token);
+    const userId = userData?.user?.id;
+    if (!userId) return;
+    const db = supabaseAdmin as any;
+    await db.from("user_google_api_usage").insert({
+      user_id: userId,
+      action_type: actionType,
+      key_source: "server_key",
+      query_text: queryText ? String(queryText).trim().slice(0, 160) : null,
+    });
+  } catch {
+    // Non-blocking server usage analytics.
+  }
+}
+
 async function gateway(path: string, mask: string, body: unknown) {
   await requireSubscriptionAccess();
   const res = await fetch(apiUrl(path), {
@@ -144,6 +171,7 @@ export const searchPlaces = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<PlaceLite[]> => {
     await requireSubscriptionAccess();
     if (!data.query.trim()) return [];
+    void logServerGoogleApiUsage("search", data.query);
     const json = await gateway("/places/v1/places:searchText", LITE_MASK, {
       textQuery: data.query,
       maxResultCount: 8,
@@ -166,6 +194,7 @@ export const autocompletePlaces = createServerFn({ method: "POST" })
     await requireSubscriptionAccess();
     const q = data.query.trim();
     if (q.length < 3) return [];
+    void logServerGoogleApiUsage("autocomplete", q);
     const center =
       data.lat !== undefined && data.lng !== undefined
         ? { latitude: data.lat, longitude: data.lng }
@@ -211,6 +240,7 @@ export const getPlaceDetails = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data }): Promise<PlaceDetails> => {
     await requireSubscriptionAccess();
+    void logServerGoogleApiUsage("place_details", data.placeId);
     const mask =
       "id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,editorialSummary,nationalPhoneNumber,websiteUri,googleMapsUri,reviews,photos,accessibilityOptions,parkingOptions,regularOpeningHours";
     const res = await fetch(apiUrl(`/places/v1/places/${encodeURIComponent(data.placeId)}`), {
@@ -290,6 +320,7 @@ export const getNearby = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data }): Promise<NearbyGroup[]> => {
     await requireSubscriptionAccess();
+    void logServerGoogleApiUsage("nearby", `${data.lat.toFixed(3)},${data.lng.toFixed(3)} (${data.rangeKm}km)`);
     const center = { latitude: data.lat, longitude: data.lng };
     const scale = data.rangeKm / 5;
     return Promise.all(
