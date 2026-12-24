@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { SubscriptionAdmin } from "@/components/SubscriptionAdmin";
 import { AdminSubscribersPanel } from "@/components/AdminSubscribersPanel";
 import { AdminFreeUsersPanel } from "@/components/AdminFreeUsersPanel";
+import { AdminUserDetailsPanel } from "@/components/AdminUserDetailsPanel";
 import { AdminPromoCodesPanel } from "@/components/AdminPromoCodesPanel";
 import { AdminDeletionRequestsPanel } from "@/components/AdminDeletionRequestsPanel";
 import { AdminNotificationsPanel } from "@/components/AdminNotificationsPanel";
@@ -153,8 +154,8 @@ function AdminPage() {
           <div>
             <h1 className="text-2xl font-semibold">Admin dashboard</h1>
             <p className="text-sm text-muted-foreground">
-              Namma Spot · Access, paid subscribers, free users, notifications, demo videos, promo
-              codes, deletion requests &amp; promotions
+              Namma Spot · Access, user details, paid subscribers, free users, notifications, demo videos,
+              promo codes, deletion requests &amp; promotions
             </p>
           </div>
           <div className="flex gap-2">
@@ -172,6 +173,7 @@ function AdminPage() {
         <Tabs defaultValue="access" className="mt-6">
           <TabsList aria-label="Administration sections" className="flex-wrap h-auto">
             <TabsTrigger value="access">Subscription access</TabsTrigger>
+            <TabsTrigger value="user-details">User details</TabsTrigger>
             <TabsTrigger value="subscribers">Paid subscribers</TabsTrigger>
             <TabsTrigger value="free-users">Free users</TabsTrigger>
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
@@ -183,6 +185,7 @@ function AdminPage() {
             <TabsTrigger value="promotions">Promotions</TabsTrigger>
           </TabsList>
           <TabsContent value="access">{user ? <SubscriptionAdmin userId={user.id} /> : null}</TabsContent>
+          <TabsContent value="user-details" className="mt-5"><AdminUserDetailsPanel /></TabsContent>
           <TabsContent value="subscribers"><AdminSubscribersPanel /></TabsContent>
           <TabsContent value="free-users" className="mt-5"><AdminFreeUsersPanel /></TabsContent>
           <TabsContent value="notifications" className="mt-5"><AdminNotificationsPanel /></TabsContent>
