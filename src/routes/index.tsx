@@ -58,6 +58,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { activeUserKey, effectiveMapsKey, getUserKey, isMapsKeyRejected } from "@/lib/user-key";
+import { trackGoogleApiUsage } from "@/lib/google-api-usage";
 import { getFavorites, isFavorite, toggleFavorite } from "@/lib/favorites";
 import { useAuth } from "@/hooks/useAuth";
 import { explorationSignal } from "@/lib/access-session";
@@ -242,6 +243,8 @@ async function searchPlacesPaginated({
   const seen = new Set<string>();
   const collected: PlaceLite[] = [];
   let pageToken: string | undefined;
+
+  trackGoogleApiUsage({ actionType: "search", apiKey, queryText: query });
 
   const baseBody: Record<string, unknown> = {
     textQuery: query,
