@@ -4,6 +4,16 @@ import { explorationSignal } from "./access-session";
 import { trackGoogleApiUsage } from "./google-api-usage";
 import { photoResource, readPlacePhotos } from "./place-photos";
 import {
+  buildNearbyCacheKey,
+  buildPlaceDetailsCacheKey,
+  DEFAULT_NEARBY_SECTIONS_TTL_DAYS,
+  DEFAULT_PLACE_DETAILS_TTL_DAYS,
+  mergePlaceApiCacheClient,
+  pickDeltaFields,
+  PLACE_DETAILS_FIELDS,
+  trackAndGetPlaceCacheClient,
+} from "./place-api-cache";
+import {
   getEVRouteCheckpoints,
   haversineMeters,
   LONG_EV_ROUTE_INTERVAL_KM,
@@ -222,28 +232,60 @@ export async function autocompletePlacesWithKey(
   }));
 }
 
-export async function getPlaceDetailsWithKey(key: string, placeId: string): Promise<PlaceDetails> {
-  trackGoogleApiUsage({ actionType: "place_details", apiKey: key, queryText: placeId });
-  const mask =
-    "id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,editorialSummary,nationalPhoneNumber,websiteUri,googleMapsUri,reviews,photos,accessibilityOptions,parkingOptions,regularOpeningHours";
-  const p: any = await call(`${PLACES}/places/${encodeURIComponent(placeId)}`, key, mask);
+function mapPlaceDetails(placeId: string, p: any): PlaceDetails {
+  const merged = { id: placeId, ...p };
   return {
-    ...toLite(p),
-    photos: readPlacePhotos(p.photos),
-    summary: p.editorialSummary?.text,
-    phone: p.nationalPhoneNumber,
-    website: p.websiteUri,
-    mapsUri: p.googleMapsUri,
-    wheelchair: p.accessibilityOptions?.wheelchairAccessibleEntrance,
-    ...getParkingDetails(p.parkingOptions),
-    hours: p.regularOpeningHours?.weekdayDescriptions ?? [],
-    reviews: (p.reviews ?? []).slice(0, 6).map((r: any) => ({
+    ...toLite(merged),
+    photos: readPlacePhotos(merged.photos),
+    summary: merged.editorialSummary?.text,
+    phone: merged.nationalPhoneNumber,
+    website: merged.websiteUri,
+    mapsUri: merged.googleMapsUri,
+    wheelchair: merged.accessibilityOptions?.wheelchairAccessibleEntrance,
+    ...getParkingDetails(merged.parkingOptions),
+    hours: merged.regularOpeningHours?.weekdayDescriptions ?? [],
+    reviews: (merged.reviews ?? []).slice(0, 6).map((r: any) => ({
       author: r.authorAttribution?.displayName ?? "Google user",
       rating: r.rating ?? 0,
       text: r.text?.text ?? r.originalText?.text ?? "",
       relative: r.relativePublishTimeDescription ?? "",
     })),
   };
+}
+
+export async function getPlaceDetailsWithKey(
+  key: string,
+  placeId: string,
+  requestedFields: readonly string[] = PLACE_DETAILS_FIELDS,
+): Promise<PlaceDetails> {
+  const fields = requestedFields.length ? [...requestedFields] : [...PLACE_DETAILS_FIELDS];
+  const cacheKey = buildPlaceDetailsCacheKey(placeId);
+  const cache = await trackAndGetPlaceCacheClient({
+    cacheKey,
+    entityType: "place_details",
+    requestedFields: fields,
+    placeId,
+  });
+
+  if (cache.missingFields.length === 0) {
+    return mapPlaceDetails(placeId, cache.cachedPayload);
+  }
+
+  trackGoogleApiUsage({ actionType: "place_details", apiKey: key, queryText: placeId });
+  const mask = cache.missingFields.join(",");
+  const freshRaw: any = await call(`${PLACES}/places/${encodeURIComponent(placeId)}`, key, mask);
+  const deltaPayload = pickDeltaFields(freshRaw ?? {}, cache.missingFields);
+
+  if (cache.requestCount >= 2) {
+    await mergePlaceApiCacheClient({
+      cacheKey,
+      newFields: cache.missingFields,
+      newPayload: deltaPayload,
+      ttlDays: DEFAULT_PLACE_DETAILS_TTL_DAYS,
+    });
+  }
+
+  return mapPlaceDetails(placeId, { ...cache.cachedPayload, ...freshRaw });
 }
 
 export async function getPlacePhotoWithKey(key: string, name: string): Promise<string> {
@@ -263,12 +305,48 @@ export async function getNearbyWithKey(
   lat: number,
   lng: number,
   rangeKm = 5,
+  categoryKeys?: readonly string[],
 ): Promise<NearbyGroup[]> {
-  trackGoogleApiUsage({ actionType: "nearby", apiKey: key, queryText: `${lat.toFixed(3)},${lng.toFixed(3)} (${rangeKm}km)` });
+  const targetCategories = categoryKeys?.length
+    ? CATEGORIES.filter((c) => categoryKeys.includes(c.key))
+    : CATEGORIES;
+  if (!targetCategories.length) return [];
+
+  const { cacheKey, latBucket, lngBucket, rangeKm: normalizedRange } = buildNearbyCacheKey(
+    lat,
+    lng,
+    rangeKm,
+  );
+  const cache = await trackAndGetPlaceCacheClient({
+    cacheKey,
+    entityType: "nearby_sections",
+    requestedFields: targetCategories.map((c) => c.key),
+    latBucket,
+    lngBucket,
+    rangeKm: normalizedRange,
+  });
+
+  const missingSet = new Set(cache.missingFields);
+  if (missingSet.size > 0) {
+    trackGoogleApiUsage({
+      actionType: "nearby",
+      apiKey: key,
+      queryText: `${lat.toFixed(3)},${lng.toFixed(3)} (${normalizedRange}km)`,
+    });
+  }
+
   const center = { latitude: lat, longitude: lng };
-  const scale = (rangeKm > 0 ? rangeKm : 5) / 5;
-  return Promise.all(
-    CATEGORIES.map(async (c) => {
+  const scale = normalizedRange / 5;
+  const newlyFetchedFields: string[] = [];
+  const newlyFetchedPayload: Record<string, NearbyGroup> = {};
+
+  const groups = await Promise.all(
+    targetCategories.map(async (c): Promise<NearbyGroup> => {
+      const cachedGroup = cache.cachedPayload[c.key] as NearbyGroup | undefined;
+      if (!missingSet.has(c.key) && cachedGroup && Array.isArray(cachedGroup.places)) {
+        return { key: c.key, label: cachedGroup.label ?? c.label, places: cachedGroup.places };
+      }
+
       const radius = Math.min(50000, Math.round(c.radius * scale));
       try {
         const json = await call(`${PLACES}/places:searchText`, key, LITE_MASK, {
@@ -277,12 +355,31 @@ export async function getNearbyWithKey(
           regionCode: "IN",
           locationBias: { circle: { center, radius } },
         });
-        return { key: c.key, label: c.label, places: (json.places ?? []).map(toLite) };
+        const group: NearbyGroup = { key: c.key, label: c.label, places: (json.places ?? []).map(toLite) };
+        newlyFetchedFields.push(c.key);
+        newlyFetchedPayload[c.key] = group;
+        return group;
       } catch {
-        return { key: c.key, label: c.label, places: [] as PlaceLite[], error: "Could not refresh these places. Please try again." };
+        return {
+          key: c.key,
+          label: c.label,
+          places: [] as PlaceLite[],
+          error: "Could not refresh these places. Please try again.",
+        };
       }
     }),
   );
+
+  if (cache.requestCount >= 2 && newlyFetchedFields.length > 0) {
+    await mergePlaceApiCacheClient({
+      cacheKey,
+      newFields: newlyFetchedFields,
+      newPayload: newlyFetchedPayload,
+      ttlDays: DEFAULT_NEARBY_SECTIONS_TTL_DAYS,
+    });
+  }
+
+  return groups;
 }
 
 export type RouteResult = {

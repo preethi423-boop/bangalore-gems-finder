@@ -3,6 +3,16 @@ import { requireSubscriptionAccess } from "./subscription.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { photoResource, readPlacePhotos, type PlacePhoto } from "./place-photos";
 import type { GoogleApiActionType } from "./google-api-usage";
+import {
+  buildNearbyCacheKey,
+  buildPlaceDetailsCacheKey,
+  DEFAULT_NEARBY_SECTIONS_TTL_DAYS,
+  DEFAULT_PLACE_DETAILS_TTL_DAYS,
+  mergePlaceApiCacheWithDb,
+  pickDeltaFields,
+  PLACE_DETAILS_FIELDS,
+  trackAndGetPlaceCacheWithDb,
+} from "./place-api-cache";
 
 const GATEWAY = "https://connector-gateway.lovable.dev/google_maps";
 
@@ -234,15 +244,51 @@ export const autocompletePlaces = createServerFn({ method: "POST" })
     }
   });
 
+function mapServerPlaceDetails(placeId: string, p: any): PlaceDetails {
+  const merged = { id: placeId, ...p };
+  return {
+    ...toLite(merged),
+    photos: readPlacePhotos(merged.photos),
+    summary: merged.editorialSummary?.text,
+    phone: merged.nationalPhoneNumber,
+    website: merged.websiteUri,
+    mapsUri: merged.googleMapsUri,
+    wheelchair: merged.accessibilityOptions?.wheelchairAccessibleEntrance,
+    ...getParkingDetails(merged.parkingOptions),
+    hours: merged.regularOpeningHours?.weekdayDescriptions ?? [],
+    reviews: (merged.reviews ?? []).slice(0, 6).map((r: any) => ({
+      author: r.authorAttribution?.displayName ?? "Google user",
+      rating: r.rating ?? 0,
+      text: r.text?.text ?? r.originalText?.text ?? "",
+      relative: r.relativePublishTimeDescription ?? "",
+    })),
+  };
+}
+
 export const getPlaceDetails = createServerFn({ method: "POST" })
-  .inputValidator((data: { placeId: string }) => ({
+  .inputValidator((data: { placeId: string; fields?: string[] }) => ({
     placeId: String(data.placeId ?? "").slice(0, 200),
+    fields: Array.isArray(data.fields) ? data.fields.map((f) => String(f).slice(0, 80)) : undefined,
   }))
   .handler(async ({ data }): Promise<PlaceDetails> => {
     await requireSubscriptionAccess();
+    const requestedFields = data.fields?.length ? data.fields : [...PLACE_DETAILS_FIELDS];
+    const cacheKey = buildPlaceDetailsCacheKey(data.placeId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const cache = await trackAndGetPlaceCacheWithDb(supabaseAdmin, {
+      cacheKey,
+      entityType: "place_details",
+      requestedFields,
+      placeId: data.placeId,
+    });
+
+    if (cache.missingFields.length === 0) {
+      return mapServerPlaceDetails(data.placeId, cache.cachedPayload);
+    }
+
     void logServerGoogleApiUsage("place_details", data.placeId);
-    const mask =
-      "id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,editorialSummary,nationalPhoneNumber,websiteUri,googleMapsUri,reviews,photos,accessibilityOptions,parkingOptions,regularOpeningHours";
+    const mask = cache.missingFields.join(",");
     const res = await fetch(apiUrl(`/places/v1/places/${encodeURIComponent(data.placeId)}`), {
       headers: buildHeaders(mask),
     });
@@ -251,24 +297,19 @@ export const getPlaceDetails = createServerFn({ method: "POST" })
       console.error(`Maps gateway details failed [${res.status}]: ${text}`);
       throw new Error(`Place details failed (${res.status}).`);
     }
-    const p: any = await res.json();
-    return {
-      ...toLite(p),
-      photos: readPlacePhotos(p.photos),
-      summary: p.editorialSummary?.text,
-      phone: p.nationalPhoneNumber,
-      website: p.websiteUri,
-      mapsUri: p.googleMapsUri,
-      wheelchair: p.accessibilityOptions?.wheelchairAccessibleEntrance,
-      ...getParkingDetails(p.parkingOptions),
-      hours: p.regularOpeningHours?.weekdayDescriptions ?? [],
-      reviews: (p.reviews ?? []).slice(0, 6).map((r: any) => ({
-        author: r.authorAttribution?.displayName ?? "Google user",
-        rating: r.rating ?? 0,
-        text: r.text?.text ?? r.originalText?.text ?? "",
-        relative: r.relativePublishTimeDescription ?? "",
-      })),
-    };
+    const freshRaw: any = await res.json();
+    const deltaPayload = pickDeltaFields(freshRaw ?? {}, cache.missingFields);
+
+    if (cache.requestCount >= 2) {
+      await mergePlaceApiCacheWithDb(supabaseAdmin, {
+        cacheKey,
+        newFields: cache.missingFields,
+        newPayload: deltaPayload,
+        ttlDays: DEFAULT_PLACE_DETAILS_TTL_DAYS,
+      });
+    }
+
+    return mapServerPlaceDetails(data.placeId, { ...cache.cachedPayload, ...freshRaw });
   });
 
 export const getPlacePhoto = createServerFn({ method: "POST" })
@@ -313,18 +354,53 @@ const CATEGORIES = [
 ];
 
 export const getNearby = createServerFn({ method: "POST" })
-  .inputValidator((data: { lat: number; lng: number; rangeKm?: number }) => ({
+  .inputValidator((data: { lat: number; lng: number; rangeKm?: number; categories?: string[] }) => ({
     lat: Number(data.lat),
     lng: Number(data.lng),
     rangeKm: Number(data.rangeKm) > 0 ? Number(data.rangeKm) : 5,
+    categories: Array.isArray(data.categories)
+      ? data.categories.map((k) => String(k).slice(0, 40))
+      : undefined,
   }))
   .handler(async ({ data }): Promise<NearbyGroup[]> => {
     await requireSubscriptionAccess();
-    void logServerGoogleApiUsage("nearby", `${data.lat.toFixed(3)},${data.lng.toFixed(3)} (${data.rangeKm}km)`);
+    const targetCategories = data.categories?.length
+      ? CATEGORIES.filter((c) => data.categories!.includes(c.key))
+      : CATEGORIES;
+    if (!targetCategories.length) return [];
+
+    const { cacheKey, latBucket, lngBucket, rangeKm } = buildNearbyCacheKey(
+      data.lat,
+      data.lng,
+      data.rangeKm,
+    );
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const cache = await trackAndGetPlaceCacheWithDb(supabaseAdmin, {
+      cacheKey,
+      entityType: "nearby_sections",
+      requestedFields: targetCategories.map((c) => c.key),
+      latBucket,
+      lngBucket,
+      rangeKm,
+    });
+
+    const missingSet = new Set(cache.missingFields);
+    if (missingSet.size > 0) {
+      void logServerGoogleApiUsage("nearby", `${data.lat.toFixed(3)},${data.lng.toFixed(3)} (${rangeKm}km)`);
+    }
+
     const center = { latitude: data.lat, longitude: data.lng };
-    const scale = data.rangeKm / 5;
-    return Promise.all(
-      CATEGORIES.map(async (c) => {
+    const scale = rangeKm / 5;
+    const newlyFetchedFields: string[] = [];
+    const newlyFetchedPayload: Record<string, NearbyGroup> = {};
+
+    const groups = await Promise.all(
+      targetCategories.map(async (c): Promise<NearbyGroup> => {
+        const cachedGroup = cache.cachedPayload[c.key] as NearbyGroup | undefined;
+        if (!missingSet.has(c.key) && cachedGroup && Array.isArray(cachedGroup.places)) {
+          return { key: c.key, label: cachedGroup.label ?? c.label, places: cachedGroup.places };
+        }
+
         const radius = Math.min(50000, Math.round(c.radius * scale));
         try {
           const json = await gateway("/places/v1/places:searchText", LITE_MASK, {
@@ -333,13 +409,32 @@ export const getNearby = createServerFn({ method: "POST" })
             regionCode: "IN",
             locationBias: { circle: { center, radius } },
           });
-          return { key: c.key, label: c.label, places: (json.places ?? []).map(toLite) };
+          const group: NearbyGroup = { key: c.key, label: c.label, places: (json.places ?? []).map(toLite) };
+          newlyFetchedFields.push(c.key);
+          newlyFetchedPayload[c.key] = group;
+          return group;
         } catch (e) {
           console.error(`nearby ${c.key} failed`, e);
-          return { key: c.key, label: c.label, places: [] as PlaceLite[], error: "Could not refresh these places. Please try again." };
+          return {
+            key: c.key,
+            label: c.label,
+            places: [] as PlaceLite[],
+            error: "Could not refresh these places. Please try again.",
+          };
         }
       }),
     );
+
+    if (cache.requestCount >= 2 && newlyFetchedFields.length > 0) {
+      await mergePlaceApiCacheWithDb(supabaseAdmin, {
+        cacheKey,
+        newFields: newlyFetchedFields,
+        newPayload: newlyFetchedPayload,
+        ttlDays: DEFAULT_NEARBY_SECTIONS_TTL_DAYS,
+      });
+    }
+
+    return groups;
   });
 
 /** Browser Maps key for drawing the map: the admin-configured key, or "" to use the built-in one. */
