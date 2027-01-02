@@ -20,9 +20,11 @@ import {
   activeUserKey,
   effectiveMapsKey,
   isMapsKeyRejected,
+  isZeroGoogleApiMode,
   markMapsKeyRejected,
   shouldRetryAfterKeyFailure,
 } from "@/lib/user-key";
+import { OsmMapView } from "@/components/OsmMapView";
 
 declare global {
   interface Window {
@@ -252,7 +254,29 @@ type Props = {
   extraFloatingControl?: ReactNode;
 };
 
-export function MapView({
+export function MapView(props: Props) {
+  if (isZeroGoogleApiMode()) {
+    return (
+      <OsmMapView
+        center={props.center}
+        main={props.main}
+        markers={props.markers}
+        onMarkerClick={props.onMarkerClick}
+        routePolyline={props.routePolyline}
+        userLocation={props.userLocation}
+        onLocateMe={props.onLocateMe}
+        locating={props.locating}
+        fullMap={props.fullMap}
+        onToggleFullMap={props.onToggleFullMap}
+        floatingControlsClassName={props.floatingControlsClassName}
+        extraFloatingControl={props.extraFloatingControl}
+      />
+    );
+  }
+  return <GoogleMapViewInner {...props} />;
+}
+
+function GoogleMapViewInner({
   center,
   main,
   markers,

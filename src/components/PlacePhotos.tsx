@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { getPlacePhoto, type PlaceDetails } from "@/lib/places.functions";
 import { getPlacePhotoWithKey } from "@/lib/places-direct";
-import { activeUserKey } from "@/lib/user-key";
+import { activeUserKey, isZeroGoogleApiMode } from "@/lib/user-key";
 import { explorationSignal } from "@/lib/access-session";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -20,12 +20,15 @@ export function PlacePhotos({ details }: { details: PlaceDetails }) {
   const key = activeUserKey();
   const loadPhoto = useServerFn(getPlacePhoto);
   const photo = photos[index];
+  const isDirectUrl = Boolean(photo?.name?.startsWith("https://"));
+  const zeroGoogle = isZeroGoogleApiMode();
   const query = useQuery({
     queryKey: ["place-photo", details.id, photo?.name, key ? "personal" : "managed"],
-    enabled: Boolean(photo && (session || key)),
+    enabled: Boolean(photo && (isDirectUrl || (!zeroGoogle && (session || key)))),
     queryFn: async () => {
       explorationSignal();
       if (!photo) throw new Error("Photo unavailable.");
+      if (photo.name.startsWith("https://")) return photo.name;
       return key ? getPlacePhotoWithKey(key, photo.name) : loadPhoto({ data: { name: photo.name } });
     },
     staleTime: 5 * 60 * 1000,
@@ -54,7 +57,7 @@ export function PlacePhotos({ details }: { details: PlaceDetails }) {
             ) : <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="Loading photo" />}
           </div>
           <div className="mt-2 flex items-center justify-between gap-3">
-            <p className="flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">Google Maps{attribution?.length ? <> · {attribution}</> : null}</p>
+            <p className="flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">{zeroGoogle ? "OpenStreetMap / Wikimedia" : "Google Maps"}{attribution?.length ? <> · {attribution}</> : null}</p>
             <div className="flex shrink-0 gap-1">
               <Button variant="outline" size="icon" aria-label="Previous photo" title="Previous photo" disabled={index === 0} onClick={() => setIndex(index - 1)}><ChevronLeft className="size-4" /></Button>
               <Button variant="outline" size="icon" aria-label="Next photo" title="Next photo" disabled={index >= photos.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight className="size-4" /></Button>
@@ -64,7 +67,7 @@ export function PlacePhotos({ details }: { details: PlaceDetails }) {
             <DialogContent className="w-[calc(100%-2rem)] max-w-4xl p-4">
               <DialogTitle className="pr-8">{details.name}</DialogTitle>
               <div className="flex aspect-[4/3] max-h-[65vh] items-center justify-center bg-muted">{query.data && <img src={query.data} alt={`${details.name} — enlarged photo`} className="h-full w-full object-contain" />}</div>
-              <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">Google Maps · {attribution}</p>
+              <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">{zeroGoogle ? "OpenStreetMap / Wikimedia" : "Google Maps"}{attribution?.length ? <> · {attribution}</> : null}</p>
             </DialogContent>
           </Dialog>
         </>
