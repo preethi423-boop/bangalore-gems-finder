@@ -1,6 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { PlaceLite, PlaceDetails, NearbyGroup, PlaceSuggestion } from "./places.functions";
 import { explorationSignal } from "./access-session";
+import { trackGoogleApiUsage } from "./google-api-usage";
+import { isZeroGoogleApiMode } from "./user-key";
+import {
+  autocompleteOsmPlaces,
+  getOsmPlaceDetailsById,
+  inferOsmCategoriesFromQuery,
+  mapNammaCategoryToOsm,
+  nearbyOsmPlaces,
+  searchOsmPlaces,
+} from "./osm-places";
+import { computeSelfHostedOsmRoute } from "./osm-route";
 import { photoResource, readPlacePhotos } from "./place-photos";
 import {
   getEVRouteCheckpoints,
@@ -45,7 +56,7 @@ const PLACES = "https://places.googleapis.com/v1";
 const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
 export const LITE_MASK =
-  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.priceLevel,places.primaryTypeDisplayName";
+  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.priceLevel,places.primaryTypeDisplayName,places.photos";
 
 const BLR = { latitude: 12.9716, longitude: 77.5946 };
 
@@ -104,6 +115,7 @@ function toLite(p: any): PlaceLite {
     ratingCount: p.userRatingCount,
     priceLevel: p.priceLevel,
     primaryType: p.primaryTypeDisplayName?.text,
+    photoName: typeof p.photos?.[0]?.name === "string" ? p.photos[0].name : undefined,
   };
 }
 
@@ -127,6 +139,10 @@ async function call(url: string, key: string, mask: string, body?: unknown) {
 
 export async function searchPlacesWithKey(key: string, query: string): Promise<PlaceLite[]> {
   if (!query.trim()) return [];
+  if (isZeroGoogleApiMode()) {
+    return searchOsmPlaces({ query, limit: 12 });
+  }
+  trackGoogleApiUsage({ actionType: "search", apiKey: key, queryText: query });
   const json = await call(`${PLACES}/places:searchText`, key, LITE_MASK, {
     textQuery: query,
     maxResultCount: 8,
@@ -158,6 +174,10 @@ export async function autocompletePlacesWithKey(
 ): Promise<PlaceSuggestion[]> {
   const q = query.trim();
   if (q.length < 3) return [];
+  if (isZeroGoogleApiMode()) {
+    return autocompleteOsmPlaces(q, center);
+  }
+  trackGoogleApiUsage({ actionType: "autocomplete", apiKey: key, queryText: q });
   const biasCenter = center ? { latitude: center.lat, longitude: center.lng } : BLR;
   const mergedSignal = combineSignals(explorationSignal(), signal);
   const res = await fetch(`${PLACES}/places:autocomplete`, {
@@ -219,6 +239,10 @@ export async function autocompletePlacesWithKey(
 }
 
 export async function getPlaceDetailsWithKey(key: string, placeId: string): Promise<PlaceDetails> {
+  if (isZeroGoogleApiMode()) {
+    return getOsmPlaceDetailsById(placeId);
+  }
+  trackGoogleApiUsage({ actionType: "place_details", apiKey: key, queryText: placeId });
   const mask =
     "id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,editorialSummary,nationalPhoneNumber,websiteUri,googleMapsUri,reviews,photos,accessibilityOptions,parkingOptions,regularOpeningHours";
   const p: any = await call(`${PLACES}/places/${encodeURIComponent(placeId)}`, key, mask);
@@ -242,6 +266,10 @@ export async function getPlaceDetailsWithKey(key: string, placeId: string): Prom
 }
 
 export async function getPlacePhotoWithKey(key: string, name: string): Promise<string> {
+  if (name.startsWith("https://")) return name;
+  if (isZeroGoogleApiMode()) {
+    throw new Error("Photo unavailable.");
+  }
   const resource = photoResource(name);
   const res = await fetch(`${PLACES}/${resource}/media?maxWidthPx=1200&skipHttpRedirect=true`, {
     signal: explorationSignal(),
@@ -259,6 +287,22 @@ export async function getNearbyWithKey(
   lng: number,
   rangeKm = 5,
 ): Promise<NearbyGroup[]> {
+  if (isZeroGoogleApiMode()) {
+    const scale = (rangeKm > 0 ? rangeKm : 5) / 5;
+    return Promise.all(
+      CATEGORIES.map(async (c) => {
+        const radius = Math.min(50000, Math.round(c.radius * scale));
+        const places = await nearbyOsmPlaces({
+          center: { lat, lng },
+          radiusMeters: radius,
+          categories: mapNammaCategoryToOsm(c.key),
+          limit: 8,
+        });
+        return { key: c.key, label: c.label, places };
+      }),
+    );
+  }
+  trackGoogleApiUsage({ actionType: "nearby", apiKey: key, queryText: `${lat.toFixed(3)},${lng.toFixed(3)} (${rangeKm}km)` });
   const center = { latitude: lat, longitude: lng };
   const scale = (rangeKm > 0 ? rangeKm : 5) / 5;
   return Promise.all(
@@ -317,6 +361,7 @@ export async function computeEVRouteWithKey(
   stations: PlaceLite[],
   rangeKm: number,
 ): Promise<RouteResult> {
+  trackGoogleApiUsage({ actionType: "route", apiKey: key, queryText: `EV route -> ${destination.name}` });
   explorationSignal();
 
   const straightLineMeters = haversineMeters(origin, destination);
@@ -403,6 +448,18 @@ async function searchPlacesNearPointWithKey(
   radiusMeters: number,
   maxResultCount = 10,
 ): Promise<PlaceLite[]> {
+  if (isZeroGoogleApiMode()) {
+    const categories = inferOsmCategoriesFromQuery(query);
+    if (categories) {
+      return nearbyOsmPlaces({
+        center,
+        radiusMeters,
+        categories,
+        limit: maxResultCount,
+      });
+    }
+    return searchOsmPlaces({ query, center, limit: maxResultCount });
+  }
   const json = await call(`${PLACES}/places:searchText`, key, LITE_MASK, {
     textQuery: query,
     maxResultCount,
@@ -991,6 +1048,10 @@ export async function computeRouteWithKey(
   mode: "DRIVE" | "WALK" | "TWO_WHEELER" = "DRIVE",
   intermediates: Array<{ lat: number; lng: number }> = [],
 ): Promise<RouteResult> {
+  if (isZeroGoogleApiMode()) {
+    return computeSelfHostedOsmRoute(origin, destination, mode, intermediates);
+  }
+  trackGoogleApiUsage({ actionType: "route", apiKey: key, queryText: intermediates.length ? `${mode} (${intermediates.length} stops)` : mode });
   const json: any = await call(
     ROUTES,
     key,

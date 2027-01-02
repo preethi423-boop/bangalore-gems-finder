@@ -1,4 +1,7 @@
 import type { PlaceLite } from "@/lib/places.functions";
+import { trackGoogleApiUsage } from "@/lib/google-api-usage";
+import { isZeroGoogleApiMode } from "@/lib/user-key";
+import { inferOsmCategoriesFromQuery, nearbyOsmPlaces, searchOsmPlaces } from "@/lib/osm-places";
 
 export type LatLng = { lat: number; lng: number };
 
@@ -97,6 +100,26 @@ export async function searchPlacesWithLocation(params: {
   const radiusKm = params.radiusKm && params.radiusKm > 0 ? params.radiusKm : 5;
   const radiusMeters = Math.min(Math.max(radiusKm * 1000, 500), 50_000);
 
+  if (isZeroGoogleApiMode()) {
+    const categories = inferOsmCategoriesFromQuery(cleanedQuery);
+    const osmPlaces = categories
+      ? await nearbyOsmPlaces({ center: origin, radiusMeters, categories, limit: 20 })
+      : (await searchOsmPlaces({ query: cleanedQuery, center: origin, limit: 20 })).map((p) => ({
+          ...p,
+          distanceKm: Number(haversineKm(origin, { lat: p.lat, lng: p.lng }).toFixed(2)),
+        }));
+    const sorted = [...osmPlaces].sort((a, b) => a.distanceKm - b.distanceKm);
+    const strict = params.strictRadius ?? true;
+    const places = strict ? sorted.filter((p) => p.distanceKm <= radiusKm) : sorted;
+    return {
+      origin,
+      usedCurrentLocation: Boolean(userLoc),
+      radiusKm,
+      places,
+    };
+  }
+
+  trackGoogleApiUsage({ actionType: "nearby", apiKey: params.apiKey, queryText: cleanedQuery });
   const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST",
     headers: {
