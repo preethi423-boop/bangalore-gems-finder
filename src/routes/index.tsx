@@ -57,7 +57,8 @@ import { SubscriptionGate, useSearchAccess } from "@/components/SubscriptionGate
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { activeUserKey, effectiveMapsKey, getUserKey, isMapsKeyRejected } from "@/lib/user-key";
+import { activeUserKey, effectiveMapsKey, getUserKey, isMapsKeyRejected, isZeroGoogleApiMode } from "@/lib/user-key";
+import { searchOsmPlaces } from "@/lib/osm-places";
 import { trackGoogleApiUsage } from "@/lib/google-api-usage";
 import { getFavorites, isFavorite, toggleFavorite } from "@/lib/favorites";
 import { useAuth } from "@/hooks/useAuth";
@@ -240,6 +241,14 @@ async function searchPlacesPaginated({
   radiusKm?: number;
   maxPages?: number;
 }): Promise<PlaceLite[]> {
+  if (isZeroGoogleApiMode()) {
+    return searchOsmPlaces({
+      query,
+      center: origin ?? undefined,
+      limit: Math.min(60, Math.max(20, maxPages * 20)),
+    });
+  }
+
   const seen = new Set<string>();
   const collected: PlaceLite[] = [];
   let pageToken: string | undefined;
