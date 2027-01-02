@@ -1,4 +1,4 @@
-import { getUserKey } from "@/lib/user-key";
+import { getUserKey, isZeroGoogleApiMode } from "@/lib/user-key";
 
 export type GoogleApiActionType =
   | "search"
@@ -37,7 +37,7 @@ export function trackGoogleApiUsage(params: {
   keySource?: GoogleApiKeySource;
   queryText?: string | null;
 }): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isZeroGoogleApiMode()) return;
 
   const keySource = params.keySource ?? resolveClientKeySource(params.apiKey);
   const queryText =

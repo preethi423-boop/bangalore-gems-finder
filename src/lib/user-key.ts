@@ -1,4 +1,21 @@
 const STORAGE_KEY = "namma-spot.google-api-key";
+export const ZERO_GOOGLE_API_SENTINEL = "osm-zero-google-api";
+
+/** Returns true when VITE_ZERO_GOOGLE_API=true (100% OpenStreetMap / self-hosted mode). */
+export function isZeroGoogleApiMode(): boolean {
+  const viteFlag =
+    typeof import.meta !== "undefined" && import.meta.env
+      ? String(import.meta.env.VITE_ZERO_GOOGLE_API ?? "").trim().toLowerCase()
+      : "";
+  if (viteFlag === "true" || viteFlag === "1") return true;
+  if (typeof process !== "undefined" && process.env) {
+    const nodeFlag = String(process.env.VITE_ZERO_GOOGLE_API ?? process.env.ZERO_GOOGLE_API ?? "")
+      .trim()
+      .toLowerCase();
+    if (nodeFlag === "true" || nodeFlag === "1") return true;
+  }
+  return false;
+}
 const REJECTED_FLAG = "namma-spot.google-key-rejected";
 const RETRY_FLAG = "namma-spot.google-key-retry";
 
@@ -29,6 +46,7 @@ export function markMapsKeyRejected() {
 }
 
 export function isMapsKeyRejected(): boolean {
+  if (isZeroGoogleApiMode()) return false;
   if (typeof window === "undefined") return false;
   try {
     return window.sessionStorage.getItem(REJECTED_FLAG) === "1";
@@ -62,11 +80,13 @@ export function shouldRetryAfterKeyFailure(): boolean {
 
 /** The saved key, or the shared admin-configured browser key for new visitors. */
 export function activeUserKey(): string {
+  if (isZeroGoogleApiMode()) return ZERO_GOOGLE_API_SENTINEL;
   if (isMapsKeyRejected()) return "";
   return getUserKey() || (import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY ?? "");
 }
 
 /** Falls back to the built-in managed key when no saved key exists. */
 export function effectiveMapsKey(): string {
+  if (isZeroGoogleApiMode()) return ZERO_GOOGLE_API_SENTINEL;
   return activeUserKey() || (import.meta.env.VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY ?? "");
 }

@@ -53,7 +53,17 @@ export type NearbyGroup = {
   error?: string;
 };
 
+function isServerZeroGoogleMode() {
+  const flag = String(
+    process.env.VITE_ZERO_GOOGLE_API ?? process.env.ZERO_GOOGLE_API ?? "",
+  )
+    .trim()
+    .toLowerCase();
+  return flag === "true" || flag === "1";
+}
+
 function ownKey() {
+  if (isServerZeroGoogleMode()) return "osm-zero-google-api";
   return process.env.GOOGLE_API_KEY?.trim() || "";
 }
 
@@ -108,6 +118,9 @@ async function logServerGoogleApiUsage(actionType: GoogleApiActionType, queryTex
 }
 
 async function gateway(path: string, mask: string, body: unknown) {
+  if (isServerZeroGoogleMode()) {
+    throw new Error("Zero-Google-API mode is enabled; Google gateway calls are disabled.");
+  }
   await requireSubscriptionAccess();
   const res = await fetch(apiUrl(path), {
     method: "POST",
@@ -273,8 +286,13 @@ export const getPlaceDetails = createServerFn({ method: "POST" })
 
 export const getPlacePhoto = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { name: string }) => ({ resource: photoResource(String(data.name ?? "")) }))
+  .inputValidator((data: { name: string }) => {
+    const raw = String(data.name ?? "");
+    return { raw, resource: raw.startsWith("https://") ? raw : photoResource(raw) };
+  })
   .handler(async ({ data }): Promise<string> => {
+    if (data.raw.startsWith("https://")) return data.raw;
+    if (isServerZeroGoogleMode()) throw new Error("Photo unavailable.");
     await requireSubscriptionAccess();
     const headers = buildHeaders("");
     const res = await fetch(apiUrl(`/places/v1/${data.resource}/media?maxWidthPx=1200&skipHttpRedirect=true`), {
