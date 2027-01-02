@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { getPlacePhoto, type PlaceLite } from "@/lib/places.functions";
 import { getPlacePhotoWithKey } from "@/lib/places-direct";
-import { activeUserKey } from "@/lib/user-key";
+import { activeUserKey, isZeroGoogleApiMode } from "@/lib/user-key";
 import { explorationSignal } from "@/lib/access-session";
 import { useAuth } from "@/hooks/useAuth";
 import type { HomeCopy } from "@/lib/i18n";
@@ -91,12 +91,15 @@ export function PlacePickCard({
   const loadPhoto = useServerFn(getPlacePhoto);
   const [imgFailed, setImgFailed] = useState(false);
 
+  const isDirectUrl = Boolean(item.photoName?.startsWith("https://"));
+  const zeroGoogle = isZeroGoogleApiMode();
   const photoQuery = useQuery({
     queryKey: ["place-thumb", item.id, item.photoName, key ? "personal" : "managed"],
-    enabled: Boolean(item.photoName && (session || key) && !imgFailed),
+    enabled: Boolean(item.photoName && !imgFailed && (isDirectUrl || (!zeroGoogle && (session || key)))),
     queryFn: async () => {
       explorationSignal();
       if (!item.photoName) return "";
+      if (item.photoName.startsWith("https://")) return item.photoName;
       return key
         ? getPlacePhotoWithKey(key, item.photoName)
         : loadPhoto({ data: { name: item.photoName } });
